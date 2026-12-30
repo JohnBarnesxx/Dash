@@ -137,6 +137,12 @@
     document.body.appendChild(note);
   }
 
+  var KEYWORD_HASH = 'eb315619cee275c9ab5bb8308406f2c81d2b8153e81319d4752c372b1317725f';
+  async function sha256(text) {
+    var bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
+
   function showLogin(message) {
     cover.innerHTML =
       '<form style="display:flex;flex-direction:column;gap:12px;width:min(300px,85vw)">' +
@@ -144,24 +150,37 @@
       '<input name="email" type="email" placeholder="Email" autocomplete="username" required>' +
       '<input name="password" type="password" placeholder="Password" autocomplete="current-password" required>' +
       '<button type="submit">Sign in</button>' +
-      '<button type="button" name="reset">Create or reset password</button>' +
+      '<button type="button" name="change" hidden>Change</button>' +
+      '<input name="keyword" type="password" placeholder="Keyword" autocomplete="off" hidden>' +
+      '<button type="button" name="unlock" hidden>Unlock</button>' +
       '<div role="alert" style="color:#f88"></div></form>';
     cover.querySelectorAll('input,button').forEach(function (el) {
       el.style.cssText = 'padding:10px;border-radius:8px;border:1px solid #333;background:#151517;color:#eee;font:inherit';
     });
     var form = cover.querySelector('form'), alertBox = cover.querySelector('[role=alert]');
     alertBox.textContent = message || '';
-    form.reset.onclick = async function () {
+    // "Change" appears after a wrong password and asks for a keyword. The keyword
+    // only hides the option: the real protection is that the link goes by email.
+    form.change.onclick = function () {
+      form.keyword.hidden = form.unlock.hidden = false;
+      form.keyword.focus();
+    };
+    form.keyword.onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); form.unlock.onclick(); }
+    };
+    form.unlock.onclick = async function () {
+      if (await sha256(form.keyword.value) !== KEYWORD_HASH) { alertBox.textContent = 'Wrong keyword.'; return; }
       if (!form.email.value) { alertBox.textContent = 'Type your email first.'; return; }
       var res = await client.auth.resetPasswordForEmail(form.email.value, { redirectTo: location.origin + '/' });
-      alertBox.textContent = res.error ? res.error.message : 'Check your email for a link to set your password.';
+      alertBox.textContent = res.error ? res.error.message : 'Check your email for a link to change your password.';
     };
     form.onsubmit = async function (e) {
       e.preventDefault();
       alertBox.textContent = '';
       var res = await client.auth.signInWithPassword({ email: form.email.value, password: form.password.value });
-      if (res.error) alertBox.textContent = res.error.message;
-      else location.reload();
+      if (!res.error) { location.reload(); return; }
+      alertBox.textContent = res.error.message;
+      if (/invalid login credentials/i.test(res.error.message)) form.change.hidden = false;
     };
   }
 
