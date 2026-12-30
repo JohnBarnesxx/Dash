@@ -1,153 +1,207 @@
-// =============================================================
-// Shared cloud-sync helper. Each page calls initCloudSync({...}).
-// NOTE: there is no login. Anyone who can reach the site can read
-// and change whatever the database allows the publishable key to.
-// =============================================================
+// Sign-in and cloud sync for every dashboard page.
+// Load after supabase-js and before any script that reads localStorage.
+// Each localStorage key is one row in the dash_state table. Database rules
+// (see supabase.sql) let a signed-in user read and write only their own rows.
 (function () {
   'use strict';
-  const SUPABASE_URL = 'https://ksfcakylsfyqkoecnzoh.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_JJzAWku6x1ohEbA_u5oKNw_ZC-lC8GI';
 
-  // Key order is ignored, because the database does not preserve it.
-  function canon(v) {
-    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
-    if (v && typeof v === 'object') {
-      return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  var URL = 'https://ksfcakylsfyqkoecnzoh.supabase.co';
+  var KEY = 'sb_publishable_JJzAWku6x1ohEbA_u5oKNw_ZC-lC8GI';
+  var TABLE = 'dash_state';
+  var DIRTY = 'dash_sync_dirty';   // keys changed here but not yet uploaded
+  var OWNER = 'dash_sync_user';    // whose data this browser holds
+
+  var rawSet = Storage.prototype.setItem;
+  var rawRemove = Storage.prototype.removeItem;
+  var client = null, userId = null, ready = false, timer = null, busy = null;
+
+  function isData(k) { return k.indexOf('sb-') !== 0 && k.indexOf('dash_sync_') !== 0; }
+  function dataKeys() {
+    var out = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      if (isData(localStorage.key(i))) out.push(localStorage.key(i));
     }
-    return JSON.stringify(v);
+    return out;
   }
-  function parse(s) { try { return JSON.parse(s); } catch (e) { return s; } }
+  function readDirty() {
+    try { return JSON.parse(localStorage.getItem(DIRTY)) || {}; } catch (e) { return {}; }
+  }
+  function writeDirty(d) { rawSet.call(localStorage, DIRTY, JSON.stringify(d)); }
 
-  window.initCloudSync = function (config) {
-    const appKey = config && config.appKey;
-    const syncedKeys = (config && config.syncedKeys) || [];
-    const syncedPrefixes = (config && config.syncedPrefixes) || [];
-    const onApplied = config && config.onApplied;
-    if (!appKey || !window.supabase) return;
+  // Writes made while a page is still loading are the page's own defaults,
+  // so they only count as changes once the first download has finished.
+  function changed(k) {
+    if (!ready || !isData(k)) return;
+    var d = readDirty();
+    d[k] = Date.now() + Math.random();
+    writeDirty(d);
+    clearTimeout(timer);
+    timer = setTimeout(push, 400);
+  }
 
-    let supa = null, pushTimer = null, lastRemote = null, queue = Promise.resolve();
-    const dirty = new Set();   // keys changed on this page since the last upload
-
-    function matches(k) {
-      return !!k && (syncedKeys.indexOf(k) !== -1 || syncedPrefixes.some(p => k.indexOf(p) === 0));
-    }
-    function listAllKeys() {
-      const out = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        if (matches(localStorage.key(i))) out.push(localStorage.key(i));
-      }
-      return out;
-    }
-    const origSet = localStorage.setItem.bind(localStorage);
-    const origRemove = localStorage.removeItem.bind(localStorage);
-    localStorage.setItem = function (k, v) {
-      const before = localStorage.getItem(k);
-      origSet(k, v);
-      if (matches(k) && before !== String(v)) { dirty.add(k); schedulePush(); }
-    };
-    localStorage.removeItem = function (k) {
-      origRemove(k);
-      if (matches(k)) { dirty.add(k); schedulePush(); }
-    };
-
-    // Several pages share one row, so start from the saved row and change
-    // only the keys edited here. Everything else is left as it was.
-    function merge(remote) {
-      const out = Object.assign({}, remote);
-      for (const k of dirty) {
-        const v = localStorage.getItem(k);
-        if (v == null) delete out[k]; else out[k] = parse(v);
-      }
-      // Add anything only this device has.
-      for (const k of listAllKeys()) if (!(k in out)) out[k] = parse(localStorage.getItem(k));
-      return out;
-    }
-    async function fetchRow() {
-      const { data, error } = await supa.from('app_state').select('data').eq('key', appKey).maybeSingle();
-      if (error) throw error;
-      return (data && data.data) || {};
-    }
-    function applyRemote(remote) {
-      if (!remote || typeof remote !== 'object') return;
-      let changed = false;
-      for (const k of Object.keys(remote)) {
-        if (!matches(k) || dirty.has(k)) continue;
-        const local = localStorage.getItem(k);
-        if (local == null || canon(parse(local)) !== canon(remote[k])) {
-          origSet(k, JSON.stringify(remote[k])); changed = true;
-        }
-      }
-      // Remove only keys that another device deleted, never ones the row never had.
-      for (const k of Object.keys(lastRemote || {})) {
-        if (matches(k) && !(k in remote) && !dirty.has(k) && localStorage.getItem(k) != null) {
-          origRemove(k); changed = true;
-        }
-      }
-      lastRemote = remote;
-      if (changed && typeof onApplied === 'function') { try { onApplied(); } catch (e) {} }
-      // These pages keep data in memory, so reload them to show the new data.
-      // The time limit prevents a reload loop.
-      if (changed && appKey !== 'goals') {
-        const mark = 'sync-reload:' + location.pathname;
-        if (Date.now() - Number(sessionStorage.getItem(mark) || 0) > 10000) {
-          sessionStorage.setItem(mark, String(Date.now()));
-          location.reload();
-        }
-      }
-    }
-    async function pushNow() {
-      const sent = [...dirty].map(k => [k, localStorage.getItem(k)]);
-      try {
-        const remote = await fetchRow();
-        const merged = merge(remote);
-        if (canon(merged) !== canon(remote)) {
-          const { error } = await supa.from('app_state').upsert(
-            { key: appKey, data: merged, updated_at: new Date().toISOString() },
-            { onConflict: 'key' }
-          );
-          if (error) return;
-        }
-        for (const [k, v] of sent) if (localStorage.getItem(k) === v) dirty.delete(k);
-        applyRemote(merged);
-      } catch (e) {}
-    }
-    function enqueue() { queue = queue.then(pushNow); }
-    function schedulePush() {
-      if (!supa) return;
-      clearTimeout(pushTimer);
-      pushTimer = setTimeout(enqueue, 250);
-    }
-    // Last-chance save when the page closes. Skipped until the row has been read.
-    function flushOnUnload() {
-      if (!lastRemote || !dirty.size) return;
-      try {
-        fetch(SUPABASE_URL + '/rest/v1/app_state?on_conflict=key', {
-          method: 'POST',
-          headers: {
-            'apikey': SUPABASE_KEY,
-            'Authorization': 'Bearer ' + SUPABASE_KEY,
-            'Content-Type': 'application/json',
-            'Prefer': 'resolution=merge-duplicates',
-          },
-          body: JSON.stringify({ key: appKey, data: merge(lastRemote), updated_at: new Date().toISOString() }),
-          keepalive: true,
-        }).catch(() => {});
-      } catch (e) {}
-    }
-
-    supa = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-    (async function init() {
-      try { applyRemote(await fetchRow()); enqueue(); } catch (e) {}
-      supa.channel('app_state_' + appKey)
-        .on('postgres_changes', {
-          event: '*', schema: 'public', table: 'app_state', filter: 'key=eq.' + appKey,
-        }, (payload) => {
-          if (payload.new && payload.new.data) applyRemote(payload.new.data);
-        })
-        .subscribe();
-    })();
-    window.addEventListener('beforeunload', flushOnUnload);
-    window.addEventListener('pagehide', flushOnUnload);
-    window.addEventListener('storage', (e) => { if (e.key && matches(e.key)) { dirty.add(e.key); schedulePush(); } });
+  Storage.prototype.setItem = function (k, v) {
+    var before = this === localStorage ? localStorage.getItem(k) : null;
+    rawSet.call(this, k, v);
+    if (this === localStorage && before !== String(v)) changed(String(k));
   };
+  Storage.prototype.removeItem = function (k) {
+    var had = this === localStorage && localStorage.getItem(k) !== null;
+    rawRemove.call(this, k);
+    if (had) changed(String(k));
+  };
+
+  function row(k) {
+    return { user_id: userId, key: k, value: localStorage.getItem(k), updated_at: new Date().toISOString() };
+  }
+
+  // Uploads one key at a time so one oversized item cannot block the rest.
+  function push() {
+    if (busy) return busy.then(push);
+    busy = (async function () {
+      var pending = readDirty();
+      var failed = false;
+      for (var k in pending) {
+        var res = await client.from(TABLE).upsert(row(k), { onConflict: 'user_id,key' });
+        if (res.error) { failed = true; continue; }
+        var now = readDirty();
+        if (now[k] === pending[k]) { delete now[k]; writeDirty(now); }
+      }
+      status(failed ? 'Not saved to cloud yet' : '');
+    })().catch(function () { status('Offline: saved on this device only'); })
+      .then(function () { busy = null; });
+    return busy;
+  }
+
+  // Downloads cloud data. Returns true if anything on this device changed.
+  async function pull() {
+    var res = await client.from(TABLE).select('key,value');
+    if (res.error) throw res.error;
+    var dirty = readDirty(), remote = {}, applied = false;
+    res.data.forEach(function (r) {
+      remote[r.key] = true;
+      if (dirty[r.key] || !isData(r.key) || localStorage.getItem(r.key) === r.value) return;
+      if (r.value === null) rawRemove.call(localStorage, r.key);
+      else rawSet.call(localStorage, r.key, r.value);
+      applied = true;
+    });
+    // Anything only this device has gets uploaded.
+    dataKeys().forEach(function (k) { if (!remote[k]) dirty[k] = Date.now(); });
+    writeDirty(dirty);
+    return applied;
+  }
+
+  function wipeLocal() {
+    dataKeys().forEach(function (k) { rawRemove.call(localStorage, k); });
+    rawRemove.call(localStorage, DIRTY);
+    rawRemove.call(localStorage, OWNER);
+  }
+
+  // ---- screen elements ----
+  var embedded = window.self !== window.top;
+
+  var cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0a0a0b;color:#eee;' +
+    'display:flex;align-items:center;justify-content:center;font:16px system-ui,sans-serif';
+  cover.textContent = 'Loading…';
+  if (!embedded) document.documentElement.appendChild(cover);
+
+  var note = null;
+  function status(text) {
+    if (!note) return;
+    note.textContent = text;
+    note.style.display = text ? 'block' : 'none';
+  }
+
+  function addControls() {
+    var out = document.createElement('button');
+    out.textContent = 'Sign out';
+    out.style.cssText = 'position:fixed;right:10px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:9999;padding:6px 10px;' +
+      'border-radius:8px;border:1px solid #333;background:#151517;color:#aaa;font:12px system-ui';
+    out.onclick = async function () {
+      await push();
+      if (Object.keys(readDirty()).length &&
+          !confirm('Some changes are not saved to the cloud and will be lost. Sign out anyway?')) return;
+      ready = false;
+      await client.auth.signOut();
+      wipeLocal();
+      location.reload();
+    };
+    note = document.createElement('div');
+    note.style.cssText = 'display:none;position:fixed;left:10px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:9999;padding:6px 10px;' +
+      'border-radius:8px;background:#5a1d1d;color:#fff;font:12px system-ui';
+    document.body.appendChild(out);
+    document.body.appendChild(note);
+  }
+
+  function showLogin(message) {
+    cover.innerHTML =
+      '<form style="display:flex;flex-direction:column;gap:12px;width:min(300px,85vw)">' +
+      '<strong style="font-size:20px">Sign in</strong>' +
+      '<input name="email" type="email" placeholder="Email" autocomplete="username" required>' +
+      '<input name="password" type="password" placeholder="Password" autocomplete="current-password" required>' +
+      '<button type="submit">Sign in</button><div role="alert" style="color:#f88"></div></form>';
+    cover.querySelectorAll('input,button').forEach(function (el) {
+      el.style.cssText = 'padding:10px;border-radius:8px;border:1px solid #333;background:#151517;color:#eee;font:inherit';
+    });
+    var form = cover.querySelector('form'), alertBox = cover.querySelector('[role=alert]');
+    alertBox.textContent = message || '';
+    form.onsubmit = async function (e) {
+      e.preventDefault();
+      alertBox.textContent = '';
+      var res = await client.auth.signInWithPassword({ email: form.email.value, password: form.password.value });
+      if (res.error) alertBox.textContent = res.error.message;
+      else location.reload();
+    };
+  }
+
+  async function refresh() {
+    if (!ready || document.visibilityState !== 'visible') return;
+    var el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    try {
+      await push();
+      if (await pull()) location.reload();
+    } catch (e) { status('Offline: saved on this device only'); }
+  }
+
+  async function start() {
+    if (!window.supabase) { cover.textContent = 'Could not load sign-in. Check your connection and refresh.'; return; }
+    client = window.supabase.createClient(URL, KEY);
+    var session = (await client.auth.getSession()).data.session;
+    // A page shown inside another page only uploads its own changes;
+    // the outer page handles sign-in and downloading.
+    if (embedded) {
+      if (session) { userId = session.user.id; ready = true; }
+      return;
+    }
+    if (!session) { showLogin(); return; }
+    userId = session.user.id;
+
+    var owner = localStorage.getItem(OWNER);
+    if (owner && owner !== userId) { wipeLocal(); location.reload(); return; }
+
+    var problem = '';
+    try {
+      var applied = await pull();
+      rawSet.call(localStorage, OWNER, userId);
+      // Reload so the page redraws from the downloaded data.
+      if (applied) { location.reload(); return; }
+    } catch (e) {
+      problem = 'Cloud sync unavailable: saved on this device only';
+    }
+    ready = !problem;
+    cover.remove();
+    addControls();
+    if (problem) status(problem);
+    else {
+      push();
+      window.dashSync = { client: client, userId: userId };
+      window.dispatchEvent(new Event('dash-ready'));
+    }
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();

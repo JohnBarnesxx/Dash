@@ -10,10 +10,6 @@
 (function () {
   'use strict';
 
-  // -------- Supabase config (replace with your own project URL + publishable key) --------
-  const TOPBAR_SUPABASE_URL = 'https://ksfcakylsfyqkoecnzoh.supabase.co';
-  const TOPBAR_SUPABASE_KEY = 'sb_publishable_JJzAWku6x1ohEbA_u5oKNw_ZC-lC8GI';
-
   // -------- CSS --------
   const css = `
 .topbar {
@@ -272,25 +268,6 @@ body.topbar-modal-open { overflow: hidden; touch-action: none; }
       caffeineMgPerDay: 200, substances: [], logs: {}
     };
   }
-  async function pushWaterMergedToSupabase(localWater) {
-    if (window.location.pathname.endsWith('/health.html') ||
-        window.location.pathname.endsWith('health.html')) return;
-    if (!window.supabase || !TOPBAR_SUPABASE_URL || !TOPBAR_SUPABASE_KEY) return;
-    if (TOPBAR_SUPABASE_URL.indexOf('PASTE-') === 0) return;
-    try {
-      const supa = window.supabase.createClient(TOPBAR_SUPABASE_URL, TOPBAR_SUPABASE_KEY);
-      const { data, error } = await supa
-        .from('app_state').select('data').eq('key', 'health').maybeSingle();
-      // Saving after a failed read would replace the whole health record.
-      if (error) return;
-      const current = (data && data.data) || {};
-      const merged = Object.assign({}, current, { po_water_v1: localWater });
-      await supa.from('app_state').upsert(
-        { key: 'health', data: merged, updated_at: new Date().toISOString() },
-        { onConflict: 'key' }
-      );
-    } catch (e) {}
-  }
   function addWater() {
     let state = null;
     try { state = JSON.parse(localStorage.getItem('po_water_v1')); } catch (e) {}
@@ -305,7 +282,6 @@ body.topbar-modal-open { overflow: hidden; touch-action: none; }
     // Reload the embedded tracker so it does not save over this drink.
     const frame = document.querySelector('.water-iframe');
     if (frame && frame.contentWindow) frame.contentWindow.location.reload();
-    pushWaterMergedToSupabase(state);
   }
 
   function blockGesture(e) { e.preventDefault(); }
