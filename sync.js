@@ -11,6 +11,10 @@
   var DIRTY = 'dash_sync_dirty';   // keys changed here but not yet uploaded
   var OWNER = 'dash_sync_user';    // whose data this browser holds
 
+  // Set when the page was opened from a password email.
+  var recovering = location.hash.indexOf('type=recovery') !== -1;
+  var linkError = location.hash.indexOf('error_code=') !== -1;
+
   var rawSet = Storage.prototype.setItem;
   var rawRemove = Storage.prototype.removeItem;
   var client = null, userId = null, ready = false, timer = null, busy = null;
@@ -139,18 +143,45 @@
       '<strong style="font-size:20px">Sign in</strong>' +
       '<input name="email" type="email" placeholder="Email" autocomplete="username" required>' +
       '<input name="password" type="password" placeholder="Password" autocomplete="current-password" required>' +
-      '<button type="submit">Sign in</button><div role="alert" style="color:#f88"></div></form>';
+      '<button type="submit">Sign in</button>' +
+      '<button type="button" name="reset">Create or reset password</button>' +
+      '<div role="alert" style="color:#f88"></div></form>';
     cover.querySelectorAll('input,button').forEach(function (el) {
       el.style.cssText = 'padding:10px;border-radius:8px;border:1px solid #333;background:#151517;color:#eee;font:inherit';
     });
     var form = cover.querySelector('form'), alertBox = cover.querySelector('[role=alert]');
     alertBox.textContent = message || '';
+    form.reset.onclick = async function () {
+      if (!form.email.value) { alertBox.textContent = 'Type your email first.'; return; }
+      var res = await client.auth.resetPasswordForEmail(form.email.value, { redirectTo: location.origin + '/' });
+      alertBox.textContent = res.error ? res.error.message : 'Check your email for a link to set your password.';
+    };
     form.onsubmit = async function (e) {
       e.preventDefault();
       alertBox.textContent = '';
       var res = await client.auth.signInWithPassword({ email: form.email.value, password: form.password.value });
       if (res.error) alertBox.textContent = res.error.message;
       else location.reload();
+    };
+  }
+
+  function showNewPassword() {
+    cover.innerHTML =
+      '<form style="display:flex;flex-direction:column;gap:12px;width:min(300px,85vw)">' +
+      '<strong style="font-size:20px">Choose your password</strong>' +
+      '<input name="first" type="password" placeholder="New password" autocomplete="new-password" minlength="8" required>' +
+      '<input name="second" type="password" placeholder="Repeat password" autocomplete="new-password" minlength="8" required>' +
+      '<button type="submit">Save password</button><div role="alert" style="color:#f88"></div></form>';
+    cover.querySelectorAll('input,button').forEach(function (el) {
+      el.style.cssText = 'padding:10px;border-radius:8px;border:1px solid #333;background:#151517;color:#eee;font:inherit';
+    });
+    var form = cover.querySelector('form'), alertBox = cover.querySelector('[role=alert]');
+    form.onsubmit = async function (e) {
+      e.preventDefault();
+      if (form.first.value !== form.second.value) { alertBox.textContent = 'The passwords do not match.'; return; }
+      var res = await client.auth.updateUser({ password: form.first.value });
+      if (res.error) { alertBox.textContent = res.error.message; return; }
+      location.replace(location.pathname);
     };
   }
 
@@ -174,7 +205,11 @@
       if (session) { userId = session.user.id; ready = true; }
       return;
     }
-    if (!session) { showLogin(); return; }
+    if (!session) {
+      showLogin(linkError ? 'That email link has expired or was already used. Request a new one.' : '');
+      return;
+    }
+    if (recovering) { showNewPassword(); return; }
     userId = session.user.id;
 
     var owner = localStorage.getItem(OWNER);
