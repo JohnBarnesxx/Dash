@@ -216,7 +216,13 @@
 
   async function start() {
     if (!window.supabase) { cover.textContent = 'Could not load sign-in. Check your connection and refresh.'; return; }
-    client = window.supabase.createClient(URL, KEY);
+    // The sign-in is kept only while this tab or app stays open.
+    client = window.supabase.createClient(URL, KEY, { auth: { storage: window.sessionStorage } });
+    // Remove sign-ins that earlier versions saved permanently.
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var saved = localStorage.key(i);
+      if (saved.indexOf('sb-') === 0) rawRemove.call(localStorage, saved);
+    }
     var session = (await client.auth.getSession()).data.session;
     // A page shown inside another page only uploads its own changes;
     // the outer page handles sign-in and downloading.
