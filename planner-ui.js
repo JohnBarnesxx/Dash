@@ -188,7 +188,7 @@
     };
     var error = el('div', { className: 'pl-warn' });
     function save() {
-      var next = { id: t.id || 't' + Date.now(), done: !!t.done };
+      var next = Object.assign({}, t, { id: t.id || 't' + Date.now(), done: !!t.done });
       Object.keys(f).forEach(function (k) { next[k] = f[k].value.trim(); });
       next.duration = Math.round(Number(next.duration));
       next.flexible = next.flexible === 'flexible';

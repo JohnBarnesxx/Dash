@@ -169,6 +169,9 @@ body.topbar-modal-open { overflow: hidden; touch-action: none; }
   <a href="gym.html" class="bottombar-tab" data-page="fitness">
     <span class="bottombar-tab-icon">💪</span><span>Fitness</span>
   </a>
+  <a href="timeline.html" class="bottombar-tab" data-page="timeline">
+    <span class="bottombar-tab-icon">🗓️</span><span>Timeline</span>
+  </a>
 </nav>`;
 
   function isFinancePage() {
@@ -184,6 +187,7 @@ body.topbar-modal-open { overflow: hidden; touch-action: none; }
     // Vercel may serve pages without the .html ending.
     if (/health(\.html)?$/.test(p)) return 'health';
     if (/gym(\.html)?$/.test(p)) return 'fitness';
+    if (/timeline(\.html)?$/.test(p)) return 'timeline';
     return 'main';
   }
 
