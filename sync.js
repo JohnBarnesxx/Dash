@@ -209,7 +209,7 @@
       e.preventDefault();
       alertBox.textContent = '';
       var res = await client.auth.signInWithPassword({ email: form.email.value, password: form.password.value });
-      if (!res.error) { location.reload(); return; }
+      if (!res.error) { sessionStorage.setItem('ed_pending', '1'); location.reload(); return; }
       alertBox.textContent = res.error.message;
       if (/invalid login credentials/i.test(res.error.message)) form.change.hidden = false;
     };
