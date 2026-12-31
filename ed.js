@@ -11,30 +11,90 @@
   // What Ed says, one sentence per entry. `d` is today's data, already filtered.
   function script(d) {
     var h = d.now.getHours();
-    var lines = [(h >= 5 && h < 12 ? 'Good morning.' : h >= 12 && h < 18 ? 'Good afternoon.' : 'Good evening.') + " I'm Ed. Here is your day."];
+    var lines = [(h >= 5 && h < 12 ? 'Good morning.' : h >= 12 && h < 18 ? 'Good afternoon.' : 'Good evening.') +
+      ' It is a pleasure to see you. Allow me to walk you through your day.'];
     var timed = d.tasks.filter(function (t) { return t.time; }).sort(function (a, b) { return a.time.localeCompare(b.time); });
     var rest = d.tasks.filter(function (t) { return !t.time; });
-    if (!d.tasks.length) lines.push('Nothing is left on your to do list.');
+    if (!d.tasks.length) lines.push('I am delighted to report that nothing remains on your to do list.');
     else {
-      lines.push('You have ' + count(d.tasks.length, 'task') + ' to do.');
-      timed.forEach(function (t) { lines.push('At ' + t.time + ', ' + t.text + '.'); });
-      if (rest.length) lines.push((timed.length ? 'Any time today: ' : '') + list(rest.map(function (t) { return t.text; })) + '.');
+      lines.push('You have ' + count(d.tasks.length, 'task') + ' awaiting your attention.');
+      timed.forEach(function (t) { lines.push('At ' + t.time + ', ' + t.text + ', if you please.'); });
+      if (rest.length) lines.push((timed.length ? 'And whenever it suits you today: ' : '') + list(rest.map(function (t) { return t.text; })) + '.');
     }
-    if (d.blocks.length) lines.push('Planned: ' + list(d.blocks.map(function (b) { return b.title + ' at ' + b.time; })) + '.');
-    if (d.due.length) lines.push('Due now: ' + list(d.due) + '.');
+    if (d.blocks.length) lines.push('I have you down for ' + list(d.blocks.map(function (b) { return b.title + ' at ' + b.time; })) + '.');
+    if (d.due.length) lines.push('If I may gently remind you, these are now due: ' + list(d.due) + '.');
     if (d.events.length) lines.push('On your timeline today: ' + list(d.events) + '.');
     if (d.workout) {
-      lines.push(d.workout.done ? d.workout.name + ' day is already marked done. Good work.' : 'It is ' + d.workout.name + ' day.');
+      lines.push(d.workout.done ? 'Your ' + d.workout.name + ' session is already complete. Splendid work.' : 'It is ' + d.workout.name + ' day.');
       if (!d.workout.done) d.workout.exercises.forEach(function (x) {
-        lines.push(x.name + (x.last ? ', last time ' + x.last : '') + '.');
+        lines.push(x.name + (x.last ? ', where you last managed ' + x.last : '') + '.');
       });
-    } else if (d.restDay) lines.push('Today is a rest day. Recover well.');
-    if (d.bed) lines.push('Bedtime is ' + d.bed + '.');
-    lines.push("That's everything. Get to it.");
+    } else if (d.restDay) lines.push('Today is a rest day, so do take it easy. You have earned it.');
+    if (d.bed) lines.push('May I suggest retiring at ' + d.bed + '.');
+    lines.push('That is everything. I wish you a most productive day.');
     return lines;
   }
 
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { script: script }; return; }
+  // Answers to questions about the statistics. Keyword matching, no AI.
+  // `s` is collected by stats() below.
+  function answer(question, s) {
+    var q = String(question).toLowerCase();
+    var named = s.exercises.filter(function (x) {
+      return x.name.toLowerCase().split(/\s+/).some(function (w) { return w.length > 2 && q.indexOf(w) !== -1; });
+    });
+    function lift(x) {
+      if (!x.sessions) return 'You have not logged ' + x.name + ' yet.';
+      var line = x.name + ': your latest best set was ' + x.latest + ', and your finest ever was ' + x.best + '.';
+      if (x.sessions > 1) line += x.change > 0 ? ' Your strength is up ' + x.change + ' percent over ' + count(x.sessions, 'session') + '.'
+        : x.change < 0 ? ' It is ' + -x.change + ' percent below where you began, which happens to the best of us.'
+        : ' It is level with where you began.';
+      return line;
+    }
+    if (/thank/.test(q)) return ['You are most welcome. It is my pleasure.'];
+    if (named.length) return named.slice(0, 3).map(lift);
+    if (/streak/.test(q)) return ['Your day streak stands at ' + count(s.streak, 'day') + '.'];
+    if (/water|drink|hydrat/.test(q)) return ['You have logged ' + count(s.water, 'drink') + ' of water today.'];
+    if (/sleep|bed|wake/.test(q)) return ['Today you planned to wake at ' + s.wake + ' and retire at ' + s.bed + '.'];
+    if (/deadline|due/.test(q)) return s.deadlines.length
+      ? ['Your next deadlines, if I may.'].concat(s.deadlines.slice(0, 5).map(function (d) { return d.text + ', on ' + d.date + '.'; }))
+      : ['You have no open deadlines. How very civilised.'];
+    if (/body|weigh/.test(q)) {
+      if (!s.weight) return ['I am afraid you have not logged your body weight yet.'];
+      var w = s.weight, line = 'Your latest weight is ' + w.latest + ' ' + w.unit + '.';
+      if (w.change !== null) line += ' That is ' + (w.change === 0 ? 'unchanged' : (w.change > 0 ? 'up ' : 'down ') + Math.abs(w.change) + ' ' + w.unit) + ' over the last 30 days.';
+      return [line];
+    }
+    if (/workout|training|session|gym/.test(q)) return ['You have trained on ' + count(s.trained7, 'day') + ' in the last week, and ' +
+      count(s.trained30, 'day') + ' in the last thirty.', s.next ? 'Your next session is ' + s.next + '.' : 'You have no training days set.'];
+    if (/strength|strong|progress|lift|exercise/.test(q)) {
+      var logged = s.exercises.filter(function (x) { return x.sessions; }).sort(function (a, b) { return b.change - a.change; });
+      return logged.length ? logged.slice(0, 4).map(lift) : ['No lifts are logged yet. I look forward to the first one.'];
+    }
+    if (/goal|task|to ?do|today/.test(q)) {
+      var out = [s.open.length ? 'For today, you still have ' + list(s.open) + '.' : 'Every task for today is done. Marvellous.'];
+      if (s.done) out.push('You have already completed ' + s.done + '.');
+      if (s.goals.length) out.push('As for your long term goals.');
+      s.goals.forEach(function (g) { out.push(g.name + ', ' + g.progress + ' percent complete' + (g.target ? ', due ' + g.target : '') + '.'); });
+      return out;
+    }
+    return ["I do beg your pardon, I didn't quite follow. You may ask about your goals, strength, a particular exercise, body weight, workouts, deadlines, streak, water or sleep."];
+  }
+
+  // Mouth movement for a sentence: one pulse per syllable, timed in seconds.
+  function visemes(text) {
+    var out = [], t = 0, re = /[a-z0-9']+|[.,;:!?]/gi, m;
+    while ((m = re.exec(text))) {
+      if (!/[a-z0-9]/i.test(m[0])) { t += 0.22; continue; }
+      (m[0].toLowerCase().match(/[aeiouy]+|[0-9]/g) || ['e']).forEach(function (v) {
+        out.push({ at: t, len: 0.19, open: /[ao]/.test(v) ? 1 : /[uw]/.test(v) ? 0.5 : 0.7, index: m.index });
+        t += 0.17;
+      });
+      t += 0.05;
+    }
+    return out;
+  }
+
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { script: script, answer: answer, visemes: visemes }; return; }
 
   var PENDING = 'ed_pending';            // set by sync.js on sign-in
   var VOICE = 'dash_sync_ed_voice';      // voices differ per device, so not synced
@@ -81,24 +141,84 @@
     return { now: now, tasks: tasks, blocks: blocks, due: due, events: events, workout: workout, restDay: restDay, bed: hours && hours.bed };
   }
 
+  function stats() {
+    var G = root.GymCore, T = root.TimelineCore, now = new Date(), t = today();
+    var calendar = G.dayKey(now), goalDay = G.dayKey(Date.now() - 6 * 3600e3);
+    var coach = read('po_coach_v1', {}), logs = coach.logs || {}, unit = coach.units || 'kg';
+    var tasks = read('planner_tasks_v1', []), projects = read('planner_projects_v1', []);
+    var days = {};
+    var exercises = (coach.exercises || []).map(function (x) {
+      (logs[x.id] || []).forEach(function (l) { days[G.dayKey(l.date)] = true; });
+      var list = G.sessions(logs[x.id], x.bw);
+      if (!list.length) return { name: x.name, sessions: 0, change: 0 };
+      var text = function (l) { return x.bw ? l.reps + ' reps' : l.weight + ' ' + (unit === 'lb' ? 'pounds' : 'kilos') + ' for ' + l.reps; };
+      var best = list.reduce(function (a, b) { return G.strength(b, x.bw) > G.strength(a, x.bw) ? b : a; });
+      return { name: x.name, sessions: list.length, latest: text(list[list.length - 1]), best: text(best),
+        change: Math.round((G.strength(list[list.length - 1], x.bw) / G.strength(list[0], x.bw) - 1) * 100) };
+    });
+    function within(n) { return Object.keys(days).filter(function (k) { return k > G.dayKey(Date.now() - n * 864e5) && k <= calendar; }).length; }
+
+    var weights = read('po_coach_weights', []).slice().sort(function (a, b) { return a.dateKey.localeCompare(b.dateKey); });
+    var weight = null;
+    if (weights.length) {
+      var latest = weights[weights.length - 1], from = G.dayKey(Date.now() - 30 * 864e5);
+      var first = weights.filter(function (w) { return w.dateKey >= from; })[0];
+      weight = { latest: latest.weight, unit: unit, change: first && first !== latest ? Math.round((latest.weight - first.weight) * 10) / 10 : null };
+    }
+
+    var next = '', plan = coach.days ? G.weekPlan(coach.weekPlan, coach.days) : {};
+    for (var i = 1; i <= 7 && !next; i++) {
+      var wd = (now.getDay() + i) % 7;
+      var day = (coach.days || []).filter(function (d) { return d.id === plan[wd]; })[0];
+      if (day) next = day.name + ' on ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wd];
+    }
+
+    var all = read('goals:' + goalDay, []);
+    var hours = root.Routine.hours()[now.getDay()];
+    return {
+      open: t.tasks.map(function (x) { return x.text; }),
+      done: all.filter(function (g) { return g.done; }).length,
+      goals: read('planner_goals_v1', []).map(function (g) {
+        return { name: g.name, target: g.target, progress: Math.round(T ? T.goalProgress(g, projects, tasks) : +g.progress || 0) };
+      }),
+      deadlines: tasks.filter(function (x) { return !x.done && x.deadline; })
+        .sort(function (a, b) { return a.deadline.localeCompare(b.deadline); })
+        .map(function (x) { return { text: x.text, date: x.deadline }; }),
+      exercises: exercises, trained7: within(7), trained30: within(30), next: next, weight: weight,
+      streak: (read('goal_streak_v1', {}).count) || 0,
+      water: (read('po_water_v1', {}).logs || {})[calendar] || 0,
+      wake: hours.wake, bed: hours.bed
+    };
+  }
+
   // ---------- screen ----------
   var CSS = '#ed{position:fixed;inset:0;z-index:100001;background:radial-gradient(circle at 50% 35%,#0e1a2b,#050608 70%);color:#eee;' +
-    'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:16px system-ui,sans-serif;' +
+    'display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;font:16px system-ui,sans-serif;' +
     'padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto}' +
-    '#ed .ed-ring{position:relative;width:min(78vw,48vh,440px);aspect-ratio:1;flex:none;border:0;padding:0;background:none;cursor:pointer;border-radius:50%}' +
+    '#ed .ed-ring{position:relative;width:min(72vw,38vh,400px);aspect-ratio:1;flex:none;border:0;padding:0;background:none;cursor:pointer;border-radius:50%}' +
     '#ed .ed-ring::before,#ed .ed-ring::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid #2fb4ff;animation:ed-pulse 3s ease-out infinite}' +
     '#ed .ed-ring::after{animation-delay:1.5s}' +
     '#ed .ed-face{position:absolute;inset:0;border-radius:50%;overflow:hidden;box-shadow:0 0 40px rgba(47,180,255,0.35)}' +
     '#ed .ed-body{position:absolute;inset:0;transform-origin:50% 90%;animation:ed-breathe 5s ease-in-out infinite}' +
     '#ed img{position:absolute;inset:0;width:100%;height:100%;display:block}' +
     // The jaw is a copy of the chin that moves down, over a dark gap at the lips.
-    '#ed .ed-jaw{clip-path:polygon(48.6% 62.1%,54.4% 62.4%,60.2% 62.1%,61% 68%,58% 73%,51% 73%,47.8% 68%)}' +
-    '#ed .ed-gap{position:absolute;left:50%;top:61.8%;width:8.8%;height:1.3%;border-radius:50%;background:#0a0d12;opacity:0}' +
+    '#ed .ed-jaw{transform:translateY(calc(var(--open,0) * .95%));-webkit-mask-image:radial-gradient(ellipse 9% 12% at 54.4% 65%,#000 62%,transparent 100%);mask-image:radial-gradient(ellipse 9% 12% at 54.4% 65%,#000 62%,transparent 100%);clip-path:polygon(48.6% 62.1%,54.4% 62.4%,60.2% 62.1%,61% 68%,58% 73%,51% 73%,47.8% 68%)}' +
+    '#ed .ed-gap{position:absolute;left:50%;top:61.8%;width:8.8%;height:1.3%;border-radius:50%;background:#0a0d12;opacity:var(--open,0);transform:scaleY(calc(.35 + var(--open,0) * .65));transform-origin:50% 0}' +
+    '#ed .ed-lid{position:absolute;width:5.2%;height:2%;border-radius:55% 55% 45% 45%/65% 65% 35% 35%;transform:translate(-50%,-50%) scaleY(0);' +
+    'background:linear-gradient(#4a4d54,#7b7e85 75%,#3a3d43);box-shadow:0 0 3px 1px rgba(40,42,48,.75);transition:transform .07s}' +
+    '#ed.blink .ed-lid{transform:translate(-50%,-50%) scaleY(1)}' +
+    '#ed.blink .ed-glow:not(.ed-ember){display:none}' +
+    '#ed .ed-smoke{position:absolute;left:27.4%;top:63%;width:7%;height:9%;border-radius:50%;pointer-events:none;' +
+    'background:radial-gradient(closest-side,rgba(215,220,230,.4),transparent);filter:blur(3px);opacity:0;animation:ed-smoke 6s linear infinite}' +
+    '@keyframes ed-smoke{10%{opacity:.8}100%{opacity:0;transform:translate(-90%,-520%) scale(2.6)}}' +
+    '#ed .ed-ask{display:flex;gap:8px;width:min(440px,92vw)}#ed .ed-ask input{flex:1;min-width:0;padding:10px 12px;border-radius:10px;' +
+    'border:1px solid #2a3442;background:#10141b;color:#eee;font:16px system-ui}' +
+    '#ed .ed-ask button{padding:0 14px;border-radius:10px;border:1px solid #2a3442;background:#10141b;color:#eee;font:16px system-ui}' +
+    '#ed .ed-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:460px}' +
+    '#ed .ed-chips button{padding:6px 12px;border-radius:999px;border:1px solid #2a3442;background:none;color:#9fd8ff;font:13px system-ui}' +
     '#ed .ed-glow{position:absolute;width:6%;height:3.4%;border-radius:50%;transform:translate(-50%,-50%);mix-blend-mode:screen;' +
     'background:radial-gradient(closest-side,rgba(90,210,255,0.9),transparent);opacity:0.35}' +
     '#ed .ed-ember{width:8%;height:6%;background:radial-gradient(closest-side,rgba(255,150,40,0.9),transparent);animation:ed-ember 2.6s ease-in-out infinite}' +
-    '#ed.talking .ed-jaw{animation:ed-jaw .62s ease-in-out infinite}' +
-    '#ed.talking .ed-gap{animation:ed-gap .62s ease-in-out infinite}' +
     '#ed.talking .ed-glow:not(.ed-ember){animation:ed-eyes 1.1s ease-in-out infinite}' +
     '#ed.talking .ed-body{animation:ed-nod 2.3s ease-in-out infinite}' +
     '#ed.talking .ed-ring::before,#ed.talking .ed-ring::after{animation-duration:1.1s}#ed.talking .ed-ring::after{animation-delay:.55s}' +
@@ -110,8 +230,6 @@
     '@keyframes ed-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.14);opacity:0}}' +
     '@keyframes ed-breathe{50%{transform:scale(1.012)}}' +
     '@keyframes ed-nod{25%{transform:translateY(.5%) rotate(-.5deg)}65%{transform:translateY(-.3%) rotate(.5deg) scale(1.012)}}' +
-    '@keyframes ed-jaw{20%{transform:translateY(.7%)}40%{transform:translateY(.15%)}65%{transform:translateY(.9%)}85%{transform:translateY(.35%)}}' +
-    '@keyframes ed-gap{20%,65%{opacity:.95}40%{opacity:.2}85%{opacity:.5}}' +
     '@keyframes ed-eyes{50%{opacity:.95}}@keyframes ed-ember{50%{opacity:.9}}' +
     '@media (prefers-reduced-motion:reduce){#ed *,#ed *::before,#ed *::after{animation:none!important}}';
 
@@ -123,16 +241,19 @@
   }
 
   var synth = root.speechSynthesis;
+  // English voices, British ones first.
   function englishVoices() {
-    return synth ? synth.getVoices().filter(function (v) { return /^en/i.test(v.lang); }) : [];
+    var all = synth ? synth.getVoices().filter(function (v) { return /^en/i.test(v.lang); }) : [];
+    var british = function (v) { return /^en[-_]GB/i.test(v.lang) ? 0 : 1; };
+    return all.sort(function (a, b) { return british(a) - british(b); });
   }
-  // Prefer a natural-sounding male voice; the low pitch gives the robotic edge.
   function bestVoice(voices) {
-    var wanted = [/(guy|ryan|andrew|brian|christopher|eric).*natural/i, /natural/i, /google uk english male/i,
-      /daniel|arthur|aaron/i, /david|george|mark|male/i];
+    var wanted = [/(ryan|thomas).*natural/i, /google uk english male/i, /^(daniel|arthur|oliver)/i, /george/i];
     var saved = localStorage.getItem(VOICE);
     var match = voices.filter(function (v) { return v.name === saved; })[0];
-    for (var i = 0; !match && i < wanted.length; i++) match = voices.filter(function (v) { return wanted[i].test(v.name); })[0];
+    for (var i = 0; !match && i < wanted.length; i++) {
+      match = voices.filter(function (v) { return /^en[-_]GB/i.test(v.lang) && wanted[i].test(v.name); })[0];
+    }
     return match || voices[0] || null;
   }
 
@@ -152,24 +273,56 @@
     } catch (e) {}
   }
 
-  function show() {
-    if (document.getElementById('ed') || window.self !== window.top) return;
-    var lines = script(today()), run = 0, current = [];
+  var openPanel = null;
+
+  // mode 'brief': after signing in, he starts by himself.
+  // mode 'goals': his small face was tapped.
+  function show(mode) {
+    if (openPanel || window.self !== window.top) return;
+    var run = 0, current = [], frame = 0, blinkTimer = 0, watch = 0, open = 0;
+    var lips = [], lipStart = 0, lines = [], listening = null;
     if (!document.getElementById('edStyle')) document.head.append(el('style', { id: 'edStyle', textContent: CSS }));
     var img = function (cls) { return el('img', { src: 'ed.webp', alt: '', className: cls || '' }); };
-    var spot = function (cls, x, y) { var s = el('span', { className: cls }); s.style.left = x; s.style.top = y; return s; };
+    var spot = function (cls, x, y) { var n = el('span', { className: cls }); n.style.left = x; n.style.top = y; return n; };
 
-    var say = el('div', { className: 'ed-say', textContent: 'Tap Ed to hear your day.' });
+    var say = el('div', { className: 'ed-say' });
     say.setAttribute('aria-live', 'polite');
-    var ring = el('button', { type: 'button', className: 'ed-ring', ariaLabel: 'Hear your briefing from Ed', onclick: speak }, [
+    var ring = el('button', { type: 'button', className: 'ed-ring', ariaLabel: 'Hear it from Ed', onclick: function () {
+      if (box.classList.contains('talking')) { stop(); idle(); } else speak(lines);
+    } }, [
       el('span', { className: 'ed-face' }, [el('span', { className: 'ed-body' }, [
         img(), el('span', { className: 'ed-gap' }), img('ed-jaw'),
-        spot('ed-glow', '46.4%', '46.4%'), spot('ed-glow', '60.9%', '46.4%'), spot('ed-glow ed-ember', '27.4%', '65.6%')
+        spot('ed-lid', '46.4%', '46.55%'), spot('ed-lid', '60.9%', '46.55%'),
+        spot('ed-glow', '46.4%', '46.4%'), spot('ed-glow', '60.9%', '46.4%'), spot('ed-glow ed-ember', '27.4%', '65.6%'),
+        el('span', { className: 'ed-smoke' }), spot('ed-smoke', '26.5%', '63%')
       ])])
     ]);
+    ring.querySelectorAll('.ed-smoke')[1].style.animationDelay = '3s';
+
+    function ask(question) {
+      question = question.trim();
+      if (question) speak(answer(question, stats()));
+    }
+    var field = el('input', { type: 'text', placeholder: 'Ask about your statistics', ariaLabel: 'Ask Ed', enterKeyHint: 'send' });
+    field.onkeydown = function (e) { if (e.key === 'Enter') { ask(field.value); field.value = ''; } };
+    var Recognition = root.SpeechRecognition || root.webkitSpeechRecognition;
+    var mic = Recognition && el('button', { type: 'button', textContent: '🎤', ariaLabel: 'Ask aloud', onclick: function () {
+      stop(); idle();
+      if (listening) listening.abort();
+      listening = new Recognition();
+      listening.lang = 'en-GB';
+      listening.onresult = function (e) { var heard = e.results[0][0].transcript; field.value = heard; ask(heard); };
+      listening.onerror = function () { say.textContent = "My apologies, I couldn't hear you. Perhaps you could type it."; };
+      say.textContent = 'I am listening.';
+      try { listening.start(); } catch (e) {}
+    } });
+    var chips = el('div', { className: 'ed-chips' }, ['My goals', 'My strength', 'Workouts', 'Body weight', 'Streak'].map(function (label) {
+      return el('button', { type: 'button', textContent: label, onclick: function () { ask(label); } });
+    }));
+
     var voiceSelect = el('select', { ariaLabel: "Ed's voice", onchange: function () {
       localStorage.setItem(VOICE, this.value);
-      speak();
+      speak(lines);
     } });
     function fillVoices() {
       var voices = englishVoices(), best = bestVoice(voices);
@@ -178,73 +331,147 @@
       voiceSelect.hidden = !voices.length;
     }
 
-    var skip = el('button', { type: 'button', textContent: 'Skip', onclick: close });
+    var skip = el('button', { type: 'button', onclick: close });
     var box = el('div', { id: 'ed' }, [ring, el('div', { className: 'ed-name', textContent: 'ED' }), say,
+      chips, el('div', { className: 'ed-ask' }, [field, mic]),
       el('div', { className: 'ed-buttons' }, [skip]), voiceSelect]);
     box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', 'Daily briefing');
+    box.setAttribute('aria-label', 'Ed');
 
+    // Jaw follows the syllables; eyelids blink every few seconds.
+    function animate() {
+      var t = (performance.now() - lipStart) / 1000, target = 0;
+      if (box.classList.contains('talking')) lips.forEach(function (p) {
+        if (t > p.at && t < p.at + p.len) target = Math.max(target, p.open * Math.sin(Math.PI * (t - p.at) / p.len));
+      });
+      open += (target - open) * 0.4;
+      box.style.setProperty('--open', open.toFixed(3));
+      frame = requestAnimationFrame(animate);
+    }
+    function blink() {
+      box.classList.add('blink');
+      setTimeout(function () { box.classList.remove('blink'); }, 130);
+      blinkTimer = setTimeout(blink, 2200 + Math.random() * 3800);
+    }
+
+    function idle() { skip.textContent = 'Close'; say.textContent = 'Tap me to hear it again, or ask me anything about your figures.'; }
     function stop() {
       run++;
+      clearTimeout(watch);
       box.classList.remove('talking');
       if (synth) synth.cancel();
     }
     function close() {
       stop();
+      if (listening) listening.abort();
+      cancelAnimationFrame(frame);
+      clearTimeout(blinkTimer);
       sessionStorage.removeItem(PENDING);
       document.removeEventListener('keydown', onKey);
       if (synth) synth.removeEventListener('voiceschanged', fillVoices);
       box.remove();
+      openPanel = null;
     }
     function onKey(e) { if (e.key === 'Escape') close(); }
 
-    // Called straight from a tap: browsers block speech that was not asked for.
-    function speak() {
+    // `auto` means nobody tapped, which some browsers refuse to voice.
+    function speak(text, auto) {
       stop();
-      if (!synth) { say.textContent = lines.join(' '); return; }
-      var mine = run, voice = bestVoice(englishVoices());
+      lines = text;
+      skip.textContent = 'Skip';
+      if (!synth) { say.textContent = lines.join(' '); skip.textContent = 'Close'; return; }
+      var mine = run, voice = bestVoice(englishVoices()), started = false;
+      function failed() {
+        if (mine !== run) return;
+        stop();
+        skip.textContent = auto ? 'Skip' : 'Close';
+        say.textContent = auto ? 'Your browser would like a tap first. Kindly tap me and I shall begin.'
+          : "My apologies, I can't use my voice here. " + lines.join(' ');
+      }
+      say.textContent = '';
       chirp(true);
       current = lines.map(function (line, i) {
-        var u = new SpeechSynthesisUtterance(line);
+        var u = new SpeechSynthesisUtterance(line), pulses = visemes(line);
         if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-GB';
-        u.pitch = 0.7;
-        u.rate = 1.02;
-        u.onstart = function () { if (mine === run) { say.textContent = line; box.classList.add('talking'); } };
-        // No sound on this device: show the words instead.
-        u.onerror = function () {
+        u.pitch = 0.85;
+        u.rate = 0.98;
+        u.onstart = function () {
           if (mine !== run) return;
-          stop();
-          skip.textContent = 'Close';
-          say.textContent = "I can't play my voice here, so read this: " + lines.join(' ');
+          started = true;
+          say.textContent = line;
+          lips = pulses;
+          lipStart = performance.now();
+          box.classList.add('talking');
         };
+        // Where the browser reports words, keep the mouth in step with them.
+        u.onboundary = function (e) {
+          var p = pulses.filter(function (x) { return x.index >= e.charIndex; })[0];
+          if (p && mine === run) lipStart = performance.now() - p.at * 1000;
+        };
+        u.onerror = failed;
         u.onend = function () {
           if (mine !== run || i !== lines.length - 1) return;
           box.classList.remove('talking');
           chirp(false);
-          skip.textContent = 'Close';
-          say.textContent = 'Tap Ed to hear it again.';
+          idle();
         };
         return u;
       });
-      skip.textContent = 'Skip';
       current.forEach(function (u) { synth.speak(u); });
+      watch = setTimeout(function () { if (!started) failed(); }, 4000);
     }
 
+    openPanel = box;
     document.addEventListener('keydown', onKey);
     if (synth) synth.addEventListener('voiceschanged', fillVoices);
     fillVoices();
     document.body.append(box);
+    animate();
+    blinkTimer = setTimeout(blink, 1500);
+
+    if (mode === 'brief') {
+      lines = script(today());
+      skip.textContent = 'Skip';
+      say.textContent = 'One moment, please.';
+      // Voices can arrive a moment after the page does.
+      var mine = run;
+      setTimeout(function () { if (mine === run && openPanel === box) speak(lines, true); }, 600);
+    } else speak(answer('my goals', stats()));
   }
 
-  root.Ed = { show: show, script: script };
-  window.addEventListener('dash-ready', function () { if (sessionStorage.getItem(PENDING)) show(); });
+  // His small face, at the left of the top bar.
+  function addFace() {
+    if (window.self !== window.top || document.getElementById('edFace')) return;
+    var bar = document.querySelector('.topbar');
+    var face = el('button', { type: 'button', id: 'edFace', ariaLabel: 'Talk to Ed', title: 'Talk to Ed', onclick: function () { show('goals'); } },
+      [el('img', { src: 'ed.webp', alt: '' })]);
+    face.style.cssText = 'width:42px;height:42px;flex:none;border-radius:50%;overflow:hidden;padding:0;cursor:pointer;' +
+      'border:2px solid #2fb4ff;background:#07090d;box-shadow:0 0 12px rgba(47,180,255,0.45);';
+    face.firstChild.style.cssText = 'width:100%;height:100%;display:block;transform:scale(1.9);transform-origin:54% 45%';
+    if (bar) { face.style.marginRight = 'auto'; bar.prepend(face); }
+    else {
+      face.style.cssText += 'position:fixed;z-index:9999;right:12px;top:calc(10px + env(safe-area-inset-top))';
+      document.body.append(face);
+    }
+  }
+
+  // Timeline's progress rules, so his figures match that page.
+  function loadRules() {
+    ['planner.js', 'timeline-core.js'].forEach(function (src) {
+      if (document.querySelector('script[src="' + src + '"]')) return;
+      var tag = el('script', { src: src });
+      tag.async = false;
+      document.head.append(tag);
+    });
+  }
+
+  root.Ed = { show: show, script: script, answer: answer };
+  window.addEventListener('dash-ready', function () { addFace(); if (sessionStorage.getItem(PENDING)) show('brief'); });
   window.addEventListener('pagehide', function () { if (synth) synth.cancel(); });
 
-  // A way to call him again from the Daily routine card on Main.
   document.addEventListener('DOMContentLoaded', function () {
-    var card = document.getElementById('routineCard');
-    if (card) card.append(el('div', { className: 'pl-row' }, [
-      el('button', { type: 'button', className: 'gm-add', textContent: 'Hear Ed', onclick: show })
-    ]));
+    if (window.self !== window.top) return;
+    addFace();
+    loadRules();
   });
 })(this);
