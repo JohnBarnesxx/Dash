@@ -234,6 +234,79 @@
     return audio;
   }
 
+  // Why the AI did not answer, in words.
+  function explain(error) {
+    var response = error && error.context;
+    if (!response || !response.json) return Promise.resolve('I could not reach it. Please check your connection');
+    return response.json().catch(function () { return {}; }).then(function (b) {
+      if (response.status === 404) return 'the function named ed was not found';
+      if (b.error === 'limit') return 'Groq says its allowance is used up for now';
+      return b.detail || (b.error && b.error !== 'unavailable' ? b.error : 'Groq refused the request, error ' + response.status);
+    });
+  }
+
+  // Things Ed may change. Only additions and ticks, and each batch can be undone.
+  function applyActions(actions) {
+    var before = {}, lines = [];
+    function save(key, value) {
+      if (!(key in before)) before[key] = localStorage.getItem(key);
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+    var G = root.GymCore, calendar = G.dayKey(new Date());
+    var todayKey = 'goals:' + G.dayKey(Date.now() - 6 * 3600e3), tomorrowKey = 'goals:' + G.dayKey(Date.now() + 18 * 3600e3);
+    function addGoal(key, text) {
+      var goals = read(key, []);
+      if (goals.some(function (g) { return g.text === text; })) return false;
+      goals.push({ text: text, done: false });
+      save(key, goals);
+      return true;
+    }
+    (Array.isArray(actions) ? actions : []).slice(0, 8).forEach(function (a) {
+      var text = String((a && a.text) || '').trim().slice(0, 120);
+      if (a.type === 'add_todo' && text) {
+        if (addGoal(a.day === 'tomorrow' ? tomorrowKey : todayKey, text)) {
+          lines.push('I have added ' + text + (a.day === 'tomorrow' ? ' for tomorrow.' : ' to today.'));
+        }
+      } else if (a.type === 'complete_todo' && text) {
+        var goals = read(todayKey, []), q = text.toLowerCase();
+        var open = goals.filter(function (g) { return !g.done; });
+        var match = open.filter(function (g) { return g.text.toLowerCase() === q; });
+        if (!match.length) match = open.filter(function (g) { return g.text.toLowerCase().indexOf(q) !== -1; });
+        if (match.length !== 1) return;
+        match[0].done = true;
+        match[0].doneAt = Date.now();
+        save(todayKey, goals);
+        lines.push('I have ticked off ' + match[0].text + '.');
+      } else if (a.type === 'add_daily' && text) {
+        var daily = read('daily_tasks_v1', []), time = /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time) ? a.time : '';
+        if (daily.some(function (t) { return t.text === text; })) return;
+        daily.push({ text: text, time: time, added: G.dayKey(Date.now() - 6 * 3600e3) });
+        save('daily_tasks_v1', daily);
+        addGoal(todayKey, text);
+        lines.push(text + ' is now an everyday task' + (time ? ' at ' + time : '') + '.');
+      } else if (a.type === 'log_water') {
+        var water = read('po_water_v1', { unit: 'bottle', bottleMl: 500, glassMl: 250, weightUnit: 'kg',
+          profile: { weightKg: 75, age: 25, sex: 'm', activityHrsPerWeek: 5 }, caffeineMgPerDay: 200, substances: [], logs: {} });
+        var n = Math.min(10, Math.max(1, Math.round(a.count) || 1));
+        water.logs = water.logs || {};
+        water.logs[calendar] = (water.logs[calendar] || 0) + n;
+        save('po_water_v1', water);
+        lines.push('I have logged ' + count(n, 'drink') + ' of water.');
+      } else if (a.type === 'log_weight' && a.value >= 20 && a.value <= 500) {
+        var weights = read('po_coach_weights', []).filter(function (w) { return w.dateKey !== calendar; });
+        weights.push({ dateKey: calendar, weight: Number(a.value) });
+        weights.sort(function (x, y) { return x.dateKey.localeCompare(y.dateKey); });
+        save('po_coach_weights', weights);
+        lines.push('I have recorded your weight as ' + Number(a.value) + '.');
+      }
+    });
+    return { lines: lines, undo: function () {
+      Object.keys(before).forEach(function (k) {
+        if (before[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, before[k]);
+      });
+    } };
+  }
+
   // ---------- screen ----------
   var CSS = '#ed{position:fixed;inset:0;z-index:100001;background:radial-gradient(circle at 50% 35%,#0e1a2b,#050608 70%);color:#eee;' +
     'display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;font:16px system-ui,sans-serif;' +
@@ -242,28 +315,8 @@
     '#ed .ed-ring::before,#ed .ed-ring::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid #2fb4ff;animation:ed-pulse 3s ease-out infinite}' +
     '#ed .ed-ring::after{animation-delay:1.5s}' +
     '#ed .ed-face{position:absolute;inset:0;border-radius:50%;overflow:hidden;box-shadow:0 0 40px rgba(47,180,255,0.35)}' +
-    '#ed .ed-body{position:absolute;inset:0;transform-origin:50% 90%;animation:ed-breathe 5s ease-in-out infinite}' +
-    '#ed img{position:absolute;inset:0;width:100%;height:100%;display:block}' +
-    // The jaw is a copy of the chin that moves down, over a dark gap at the lips.
-    '#ed .ed-jaw{transform:translateY(calc(var(--open,0) * .95%));-webkit-mask-image:radial-gradient(ellipse 9% 12% at 54.4% 65%,#000 62%,transparent 100%);mask-image:radial-gradient(ellipse 9% 12% at 54.4% 65%,#000 62%,transparent 100%);clip-path:polygon(48.6% 62.1%,54.4% 62.4%,60.2% 62.1%,61% 68%,58% 73%,51% 73%,47.8% 68%)}' +
-    '#ed .ed-gap{position:absolute;left:50%;top:61.8%;width:8.8%;height:1.3%;border-radius:50%;background:#0a0d12;opacity:var(--open,0);transform:scaleY(calc(.35 + var(--open,0) * .65));transform-origin:50% 0}' +
-    '#ed .ed-lid{position:absolute;width:5.2%;height:2%;border-radius:55% 55% 45% 45%/65% 65% 35% 35%;transform:translate(-50%,-50%) scaleY(0);' +
-    'background:linear-gradient(#4a4d54,#7b7e85 75%,#3a3d43);box-shadow:0 0 3px 1px rgba(40,42,48,.75);transition:transform .07s}' +
-    '#ed.blink .ed-lid{transform:translate(-50%,-50%) scaleY(1)}' +
-    '#ed.blink .ed-glow:not(.ed-ember){display:none}' +
-    '#ed .ed-smoke{position:absolute;left:27.4%;top:63%;width:7%;height:9%;border-radius:50%;pointer-events:none;' +
-    'background:radial-gradient(closest-side,rgba(215,220,230,.4),transparent);filter:blur(3px);opacity:0;animation:ed-smoke 6s linear infinite}' +
-    '@keyframes ed-smoke{10%{opacity:.8}100%{opacity:0;transform:translate(-90%,-520%) scale(2.6)}}' +
-    '#ed .ed-ask{display:flex;gap:8px;width:min(440px,92vw)}#ed .ed-ask input{flex:1;min-width:0;padding:10px 12px;border-radius:10px;' +
-    'border:1px solid #2a3442;background:#10141b;color:#eee;font:16px system-ui}' +
-    '#ed .ed-ask button{padding:0 14px;border-radius:10px;border:1px solid #2a3442;background:#10141b;color:#eee;font:16px system-ui}' +
-    '#ed .ed-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:460px}' +
-    '#ed .ed-chips button{padding:6px 12px;border-radius:999px;border:1px solid #2a3442;background:none;color:#9fd8ff;font:13px system-ui}' +
-    '#ed .ed-glow{position:absolute;width:6%;height:3.4%;border-radius:50%;transform:translate(-50%,-50%);mix-blend-mode:screen;' +
-    'background:radial-gradient(closest-side,rgba(90,210,255,0.9),transparent);opacity:0.35}' +
-    '#ed .ed-ember{width:8%;height:6%;background:radial-gradient(closest-side,rgba(255,150,40,0.9),transparent);animation:ed-ember 2.6s ease-in-out infinite}' +
-    '#ed.talking .ed-glow:not(.ed-ember){animation:ed-eyes 1.1s ease-in-out infinite}' +
-    '#ed.talking .ed-body{animation:ed-nod 2.3s ease-in-out infinite}' +
+    '#ed .ed-face img,#ed .ed-face canvas{position:absolute;inset:0;width:100%;height:100%;display:block}' +
+    '#ed .ed-face canvas{opacity:0}' +
     '#ed.talking .ed-ring::before,#ed.talking .ed-ring::after{animation-duration:1.1s}#ed.talking .ed-ring::after{animation-delay:.55s}' +
     '#ed .ed-name{font-weight:800;letter-spacing:.4em;color:#7fd2ff}' +
     '#ed.brief .ed-say,#ed.brief .ed-chips,#ed.brief .ed-ask,#ed.brief .ed-buttons,#ed.brief select,#ed.brief .ed-count,#ed.brief .ed-george{display:none}' +
@@ -274,9 +327,6 @@
     '#ed .ed-buttons button,#ed select{padding:10px 18px;border-radius:10px;border:1px solid #2a3442;background:#10141b;color:#eee;font:inherit}' +
     '#ed select{max-width:80vw;font-size:13px;color:#9aa}' +
     '@keyframes ed-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.14);opacity:0}}' +
-    '@keyframes ed-breathe{50%{transform:scale(1.012)}}' +
-    '@keyframes ed-nod{25%{transform:translateY(.5%) rotate(-.5deg)}65%{transform:translateY(-.3%) rotate(.5deg) scale(1.012)}}' +
-    '@keyframes ed-eyes{50%{opacity:.95}}@keyframes ed-ember{50%{opacity:.9}}' +
     '@media (prefers-reduced-motion:reduce){#ed *,#ed *::before,#ed *::after{animation:none!important}}';
 
   function el(tag, props, children) {
@@ -325,29 +375,26 @@
   // mode 'goals': his small face was tapped.
   function show(mode) {
     if (openPanel || window.self !== window.top) return;
-    var run = 0, current = [], frame = 0, blinkTimer = 0, watch = 0, open = 0;
+    var run = 0, current = [], frame = 0, watch = 0, open = 0, changedSomething = false;
     var lips = [], lipStart = 0, lines = [], listening = null;
     var source = null, meter = null, wave = null, leaving = 0;
     var brief = mode === 'brief';
     if (!document.getElementById('edStyle')) document.head.append(el('style', { id: 'edStyle', textContent: CSS }));
-    var img = function (cls) { return el('img', { src: 'ed.webp', alt: '', className: cls || '' }); };
-    var spot = function (cls, x, y) { var n = el('span', { className: cls }); n.style.left = x; n.style.top = y; return n; };
+    var canvas = el('canvas', { width: 720, height: 720 });
+    var still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var portrait = !still && root.EdFace ? root.EdFace.create(canvas) : null;
+    var blinkAt = performance.now() + 1500, talking = 0;
 
     var say = el('div', { className: 'ed-say' });
     say.setAttribute('aria-live', 'polite');
     var ring = el('button', { type: 'button', className: 'ed-ring', ariaLabel: 'Hear it from Ed', onclick: function () {
       if (box.classList.contains('talking')) { if (brief) close(); else { stop(); idle(); } } else speak(lines);
     } }, [
-      el('span', { className: 'ed-face' }, [el('span', { className: 'ed-body' }, [
-        img(), el('span', { className: 'ed-gap' }), img('ed-jaw'),
-        spot('ed-lid', '46.4%', '46.55%'), spot('ed-lid', '60.9%', '46.55%'),
-        spot('ed-glow', '46.4%', '46.4%'), spot('ed-glow', '60.9%', '46.4%'), spot('ed-glow ed-ember', '27.4%', '65.6%'),
-        el('span', { className: 'ed-smoke' }), spot('ed-smoke', '26.5%', '63%')
-      ])])
+      el('span', { className: 'ed-face' }, [el('img', { src: 'ed.webp', alt: '' }), canvas])
     ]);
-    ring.querySelectorAll('.ed-smoke')[1].style.animationDelay = '3s';
 
     var history = [], asked = 0;
+    var undo = el('button', { type: 'button', className: 'ed-george', textContent: 'Undo that', hidden: true });
     // Typed and spoken questions go to the AI (see supabase/functions/ed). If it
     // cannot be reached, Ed answers from the figures by keyword as before.
     function ask(question) {
@@ -368,9 +415,26 @@
         .then(function (res) {
           if (turn !== asked || openPanel !== box) return;
           var text = res.data && res.data.answer;
-          if (!text) { speak(answer(question, data)); return; }
+          if (!text) {
+            explain(res.error).then(function (why) {
+              if (turn !== asked || openPanel !== box) return;
+              speak(['I could not use my A I, because ' + why + '. From your figures.'].concat(answer(question, data)));
+            });
+            return;
+          }
           countOne();
           counter.textContent = leftText();
+          var made = applyActions(res.data.actions);
+          if (made.lines.length) {
+            changedSomething = true;
+            undo.hidden = false;
+            undo.onclick = function () {
+              made.undo();
+              undo.hidden = true;
+              speak(['Very good. I have put that back as it was.']);
+            };
+            text += ' ' + made.lines.join(' ');
+          }
           history = history.concat({ role: 'user', content: question }, { role: 'assistant', content: text }).slice(-6);
           // One caption per sentence, without breaking numbers such as 2.5.
           speak((text.match(/[\s\S]+?(?:[.!?]+(?=\s|$)|$)/g) || [text]).map(function (x) { return x.trim(); })
@@ -380,16 +444,45 @@
     var field = el('input', { type: 'text', placeholder: 'Ask me anything', ariaLabel: 'Ask Ed', enterKeyHint: 'send' });
     field.onkeydown = function (e) { if (e.key === 'Enter') { ask(field.value); field.value = ''; } };
     var Recognition = root.SpeechRecognition || root.webkitSpeechRecognition;
-    var mic = Recognition && el('button', { type: 'button', textContent: '🎤', ariaLabel: 'Ask aloud', onclick: function () {
+    var mic = Recognition && el('button', { type: 'button', textContent: '🎤', ariaLabel: 'Ask aloud', onclick: listen });
+    var WHY = {
+      'not-allowed': 'the microphone is blocked. Allow it for this site in your browser settings',
+      'service-not-allowed': 'speech recognition is switched off on this device. On an iPhone, turn on Siri and Dictation, and open the dashboard in Safari',
+      'audio-capture': 'I cannot find a microphone',
+      'no-speech': 'I heard nothing',
+      network: 'your browser could not reach its speech service'
+    };
+    function listen() {
+      if (listening) { listening.stop(); return; }   // second tap: done talking
       stop(); idle();
-      if (listening) listening.abort();
-      listening = new Recognition();
-      listening.lang = 'en-GB';
-      listening.onresult = function (e) { var heard = e.results[0][0].transcript; field.value = heard; ask(heard); };
-      listening.onerror = function () { say.textContent = "My apologies, I couldn't hear you. Perhaps you could type it."; };
-      say.textContent = 'I am listening.';
-      try { listening.start(); } catch (e) {}
-    } });
+      var rec = new Recognition(), heard = '', sent = false, problem = '';
+      function send() { if (!sent && heard) { sent = true; ask(heard); } }
+      listening = rec;
+      rec.lang = 'en-GB';
+      rec.interimResults = true;
+      rec.onresult = function (e) {
+        heard = Array.prototype.map.call(e.results, function (x) { return x[0].transcript; }).join(' ');
+        field.value = heard;
+        if (e.results[e.results.length - 1].isFinal) { rec.stop(); send(); }
+      };
+      rec.onerror = function (e) { problem = e.error; };
+      rec.onend = function () {
+        if (listening !== rec) return;
+        listening = null;
+        mic.textContent = '🎤';
+        if (openPanel !== box) return;
+        send();
+        if (!sent) {
+          box.classList.add('hint');
+          say.textContent = 'My apologies, ' + (WHY[problem] || 'I did not catch that' + (problem ? ' (' + problem + ')' : '')) +
+            '. You can also use the microphone on your keyboard.';
+        }
+      };
+      mic.textContent = '⏹';
+      say.textContent = 'I am listening. Tap the square when you have finished.';
+      audioContext();   // the tap lets him answer aloud
+      try { rec.start(); } catch (err) { problem = err.name; rec.onend(); }
+    }
     var chips = el('div', { className: 'ed-chips' }, ['My goals', 'My strength', 'Workouts', 'Body weight', 'Streak'].map(function (label) {
       // Shortcuts read the figures directly, without using the AI allowance.
       return el('button', { type: 'button', textContent: label, onclick: function () { asked++; speak(answer(label, stats())); } });
@@ -433,7 +526,7 @@
     };
     labelGeorge();
     var box = el('div', { id: 'ed' }, [ring, el('div', { className: 'ed-name', textContent: 'ED' }), say,
-      counter, chips, el('div', { className: 'ed-ask' }, [field, mic]),
+      undo, counter, chips, el('div', { className: 'ed-ask' }, [field, mic]),
       el('div', { className: 'ed-buttons' }, [skip]), useGeorge, voiceSelect]);
     if (brief) {
       box.className = 'brief';
@@ -443,7 +536,7 @@
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Ed');
 
-    // Jaw follows the syllables; eyelids blink every few seconds.
+    // Jaw follows the voice; eyelids close every few seconds.
     function animate() {
       var t = (performance.now() - lipStart) / 1000, target = 0;
       if (box.classList.contains('talking')) lips.forEach(function (p) {
@@ -456,13 +549,13 @@
         target = Math.min(1, Math.sqrt(sum / wave.length) * 6);
       }
       open += (target - open) * 0.4;
+      talking += ((box.classList.contains('talking') ? 1 : 0) - talking) * 0.06;
+      var now = performance.now(), since = (now - blinkAt) / 170, shut = 0;
+      if (since >= 1) blinkAt = now + 2200 + Math.random() * 3800;
+      else if (since > 0) shut = Math.sin(Math.PI * since);
       box.style.setProperty('--open', open.toFixed(3));
+      if (portrait) portrait.draw({ t: now / 1000, open: open, blink: shut, talk: talking });
       frame = requestAnimationFrame(animate);
-    }
-    function blink() {
-      box.classList.add('blink');
-      setTimeout(function () { box.classList.remove('blink'); }, 130);
-      blinkTimer = setTimeout(blink, 2200 + Math.random() * 3800);
     }
 
     function idle() { skip.textContent = 'Close'; say.textContent = 'Tap me to hear it again, or ask me anything.'; }
@@ -531,9 +624,10 @@
     }
     function close() {
       stop();
-      if (listening) listening.abort();
+      if (listening) { var rec = listening; listening = null; rec.abort(); }
       cancelAnimationFrame(frame);
-      clearTimeout(blinkTimer);
+      if (portrait) portrait.destroy();
+      if (changedSomething) location.reload();
       sessionStorage.removeItem(PENDING);
       document.removeEventListener('keydown', onKey);
       if (synth) synth.removeEventListener('voiceschanged', fillVoices);
@@ -600,7 +694,6 @@
     fillVoices();
     document.body.append(box);
     animate();
-    blinkTimer = setTimeout(blink, 1500);
 
     if (mode === 'brief') {
       lines = script(today());
@@ -632,7 +725,7 @@
 
   // Timeline's progress rules, so his figures match that page.
   function loadRules() {
-    ['planner.js', 'timeline-core.js'].forEach(function (src) {
+    ['planner.js', 'timeline-core.js', 'ed-face.js'].forEach(function (src) {
       if (document.querySelector('script[src="' + src + '"]')) return;
       var tag = el('script', { src: src });
       tag.async = false;
@@ -640,7 +733,7 @@
     });
   }
 
-  root.Ed = { show: show, script: script, answer: answer };
+  root.Ed = { show: show, script: script, answer: answer, apply: applyActions };
   window.addEventListener('dash-ready', function () {
     // Warm George up early, so that he can answer promptly.
     if (window.self === window.top && localStorage.getItem(GEORGE) && root.Worker) george('').catch(function () {});

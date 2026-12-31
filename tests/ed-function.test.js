@@ -29,7 +29,7 @@ function start({ signedIn = true, key = 'k', groq = 200 } = {}) {
 test('a signed-in question gets an answer, with the data and history passed on', async () => {
   const f = start();
   const res = await f.ask({ question: 'How am I doing?', data: { streak: 3 }, history: [{ role: 'system', content: 'x' }, { role: 'user', content: 'hi' }] });
-  assert.deepEqual(res, { status: 200, body: { answer: 'Very good.' } });
+  assert.deepEqual(res, { status: 200, body: { answer: 'Very good.', actions: [] } });
   assert.deepEqual(f.sent[0].messages.map((m) => m.role), ['system', 'user', 'user']);
   assert.match(f.sent[0].messages[0].content, /"streak":3/);
 });
@@ -43,5 +43,5 @@ test('nothing is sent to Groq without a sign-in, a key or a question', async () 
 });
 
 test('a used-up allowance is reported', async () => {
-  assert.deepEqual(await start({ groq: 429 }).ask({ question: 'hi' }), { status: 502, body: { error: 'limit' } });
+  assert.deepEqual(await start({ groq: 429 }).ask({ question: 'hi' }), { status: 502, body: { error: 'limit', detail: '' } });
 });
