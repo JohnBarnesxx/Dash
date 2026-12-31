@@ -635,7 +635,7 @@ body::after {
     <div class="day-ring-text">
       <div class="day-ring-status"    id="dayRingStatus">Loading…</div>
       <div class="day-ring-remaining" id="dayRingRemaining">—</div>
-      <div class="day-ring-hours">8:00 AM – 12:00 AM</div>
+      <div class="day-ring-hours" id="dayRingHours">8:00 AM – 12:00 AM</div>
     </div>
   </div>
 
@@ -693,15 +693,13 @@ body::after {
 
 </div>
 
+<script src="routine.js"></script>
 <script>
 (function () {
   'use strict';
 
   // Paste your Anthropic key here to enable ✨ Polish. Empty = falls back to plain add.
   const ANTHROPIC_API_KEY = '';
-
-  const WAKE_HOUR  = 8;
-  const SLEEP_HOUR = 24;
 
   // ---------- storage helpers ----------
   function storeGet(key) {
@@ -921,7 +919,9 @@ body::after {
 
   function updateDayRing() {
     const now = new Date();
-    const hours = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    // Today's wake-up and bedtime from the Daily routine card, in hours.
+    const day = Routine.dayWindow(Routine.hours(), now);
+    const hours = day.now / 60, WAKE_HOUR = day.wake / 60, SLEEP_HOUR = day.bed / 60;
     const percentEl   = document.getElementById('dayRingPercent');
     const phaseEl     = document.getElementById('dayRingPhase');
     const clockEl     = document.getElementById('dayRingClock');
@@ -929,6 +929,8 @@ body::after {
     const remainingEl = document.getElementById('dayRingRemaining');
 
     clockEl.textContent = formatClock(now);
+    const asClock = h => formatClock(new Date(2000, 0, 1, 0, Math.round(h * 60)));
+    document.getElementById('dayRingHours').textContent = asClock(WAKE_HOUR) + ' – ' + asClock(SLEEP_HOUR);
 
     if (hours < WAKE_HOUR) {
       fillEl.setAttribute('stroke-dashoffset', C);
@@ -1299,6 +1301,7 @@ body::after {
   renderStreak();
   updateDayRing();
   setInterval(updateDayRing, 60 * 1000);
+  window.addEventListener('routine-changed', updateDayRing);
   startTicker();
 
   // Re-render when storage changes from another tab (or our bridged parent).
