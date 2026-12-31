@@ -30,3 +30,13 @@ test('everyday tasks are added once a day, without duplicates', () => {
   R.addDaily(tasks, goals, '2026-01-06');
   assert.equal(goals.length, 2);
 });
+
+test('a reminder is due at its time, once, and only while unticked', () => {
+  const tasks = [{ text: 'read', time: '20:00' }, { text: 'stretch' }, { text: 'sleep log', time: '01:00' }];
+  const goals = [{ text: 'read', done: false }, { text: 'sleep log', done: false }];
+  assert.deepEqual(R.due(tasks, goals, at(5, 19, 59), []), []);
+  assert.deepEqual(R.due(tasks, goals, at(5, 20), []).map((t) => t.text), ['read']);
+  assert.deepEqual(R.due(tasks, goals, at(5, 20), ['read@20:00']), []);
+  assert.deepEqual(R.due(tasks, [{ text: 'read', done: true }], at(5, 21), []), []);
+  assert.equal(R.due(tasks, goals, at(6, 1, 30), []).length, 2);
+});

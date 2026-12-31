@@ -7,6 +7,7 @@
 <title>Progressive Overload Coach</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="sync.js"></script>
+<script src="routine.js"></script>
 <script src="topbar.js" defer></script>
 
 <!-- =============================================================
@@ -1264,97 +1265,29 @@ img, video, canvas, svg { max-width: 100%; }
 }
 
 .hidden { display: none !important; }
+[data-panel][hidden] { display: none !important; }
+.gv-tabs { display: flex; margin-bottom: 14px; }
+.gv-tabs .po-seg-btn { flex: 1; }
+.gv-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.gv-row .grow { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+.gv-muted { font-size: 12px; color: var(--text-3); }
+.gv-in { width: 84px; min-width: 0; padding: 9px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: inherit; font: inherit; color-scheme: dark; }
+select.gv-in { width: auto; flex: 1; }
+option { background: #151517; }
+.gv-chart { width: 100%; height: auto; display: block; }
+.gv-chart text { fill: var(--text-3); font-size: 10px; }
+.gv-chart path { fill: none; stroke: #6ee7b7; stroke-width: 2; }
+.gv-chart circle { fill: #6ee7b7; }
 </style>
 </head>
 <body>
 
 <div class="po-shell">
-  <button class="po-day-pill" type="button" id="dayPill" title="Tap to switch the day filter to today's split">
+  <button class="po-day-pill" type="button" id="dayPill" title="Change your training days">
     <span class="po-day-date" id="dayPillDate">—</span>
     <span class="po-day-sep">·</span>
     <span class="po-day-split" id="dayPillSplit">—</span>
   </button>
-
-  <!-- WEIGHT + PROGRESS PHOTOS -->
-  <div class="wt-section">
-    <div class="wt-divider"><span>WEIGHT</span></div>
-
-    <div class="wt-card">
-      <div class="wt-row">
-        <span class="wt-num" id="wtNum">—</span>
-        <span class="wt-unit" id="wtUnit">kg</span>
-      </div>
-      <div class="wt-delta hidden" id="wtDelta"></div>
-      <div class="wt-streak hidden" id="wtStreak">🔥<span id="wtStreakNum">0 day streak</span></div>
-
-      <div class="wt-empty" id="wtEmpty">Log your first weight to start tracking.</div>
-
-      <div class="wt-chart-wrap hidden" id="wtChartWrap">
-        <div class="wt-chart-yaxis">
-          <span id="wtYAxisMax">—</span>
-          <span id="wtYAxisMin">—</span>
-        </div>
-        <svg class="wt-chart" viewBox="0 0 320 130" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="wtFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.25"/>
-              <stop offset="100%" stop-color="#6ee7b7" stop-opacity="0"/>
-            </linearGradient>
-            <filter id="wtGlow"><feGaussianBlur stdDeviation="1.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-          </defs>
-          <line class="wt-grid" x1="0" y1="20" x2="320" y2="20"></line>
-          <line class="wt-grid" x1="0" y1="65" x2="320" y2="65"></line>
-          <line class="wt-grid" x1="0" y1="110" x2="320" y2="110"></line>
-          <g id="wtChartContent"></g>
-        </svg>
-        <div class="wt-meta" id="wtMeta">0 entries</div>
-      </div>
-
-      <div class="wt-legend hidden" id="wtLegend">
-        <span class="wt-legend-item"><span class="wt-legend-dot"></span>DAILY</span>
-        <span class="wt-legend-item"><span class="wt-legend-dot wt-legend-dot-avg"></span>7-DAY AVG</span>
-      </div>
-
-      <!-- Composition estimate — uses strength trend + weight trend to guess
-           how much of recent weight change was muscle vs fat. -->
-      <div class="wt-comp hidden" id="wtComp">
-        <div class="wt-comp-h">
-          <span class="wt-comp-label">Composition estimate</span>
-          <span class="wt-comp-window" id="wtCompWindow">last 30d</span>
-        </div>
-        <div class="wt-comp-headline" id="wtCompHeadline">—</div>
-        <div class="wt-comp-bars" id="wtCompBars"></div>
-        <div class="wt-comp-foot" id="wtCompFoot">—</div>
-      </div>
-
-      <div class="wt-locked hidden" id="wtLocked">
-        <div class="wt-locked-info">
-          <span class="wt-locked-check">✓</span>
-          <div>
-            <div class="wt-locked-label">LOGGED TODAY</div>
-            <div class="wt-locked-value" id="wtLockedValue">— kg</div>
-          </div>
-        </div>
-        <button class="wt-edit-btn" id="wtEditBtn">Edit</button>
-      </div>
-
-      <div class="wt-input-row" id="wtInputRow">
-        <div class="wt-input-top">
-          <input type="number" step="0.1" class="wt-input" id="wtInput" placeholder="Enter weight" inputmode="decimal" aria-label="Today's weight">
-          <span class="wt-unit-static" id="wtUnitStatic">kg</span>
-          <button class="wt-save-btn" id="wtSaveBtn">Save</button>
-        </div>
-      </div>
-    </div>
-
-    <button class="wt-progress-link" id="wtProgressLink" type="button" aria-label="Open progress photos">
-      <div>
-        <div class="wt-progress-label">PROGRESS PHOTOS</div>
-        <div class="wt-progress-count" id="wtProgressCount">0 photos</div>
-      </div>
-      <span class="wt-progress-arrow">→</span>
-    </button>
-  </div>
 
   <!-- Progress photos overlay -->
   <div class="wt-overlay" id="wtOverlay" aria-hidden="true">
@@ -1440,7 +1373,51 @@ img, video, canvas, svg { max-width: 100%; }
     </button>
   </div>
 
-  <div class="card">
+  <div class="po-seg-control gv-tabs" id="gymTabs">
+    <button type="button" class="po-seg-btn" data-view="workout">Workout</button>
+    <button type="button" class="po-seg-btn" data-view="plan">Plan</button>
+    <button type="button" class="po-seg-btn" data-view="progress">Progress</button>
+    <button type="button" class="po-seg-btn" data-view="body">Body</button>
+  </div>
+
+  <div data-panel="workout">
+    <div id="workoutView"></div>
+    <div class="card">
+    <!-- Today's Workout — every set logged today, grouped by exercise.
+         "Mark done" stamps the day so the past-workouts list shows it
+         as a completed session. The volume here also feeds the
+         composition estimate at the top of the page. -->
+    <div class="po-sub-section">
+      <div class="po-sub-title">Today's workout</div>
+      <div class="po-tw" id="poTw">
+        <div class="po-tw-head">
+          <div>
+            <div class="po-tw-eyebrow" id="poTwDateLabel">TODAY</div>
+            <div class="po-tw-summary">
+              <span class="po-tw-summary-num" id="poTwSetCount">0</span>
+              <span class="po-tw-summary-label">sets</span>
+              <span class="po-tw-summary-sep">·</span>
+              <span class="po-tw-summary-vol" id="poTwTotalVol">0 kg lifted</span>
+            </div>
+          </div>
+          <button class="po-tw-done-btn" id="poTwDoneBtn" type="button">Mark workout done</button>
+        </div>
+        <ul class="po-tw-list" id="poTwList"></ul>
+        <div class="po-tw-empty" id="poTwEmpty">No sets logged today. Add one above and it appears here.</div>
+      </div>
+
+      <button type="button" class="po-tw-past-toggle" id="poTwPastToggle" aria-expanded="false">
+        <span>Past workouts <span class="po-tw-past-count" id="poTwPastCount">0</span></span>
+        <span class="po-tw-past-arrow" id="poTwPastArrow">▾</span>
+      </button>
+      <div class="po-tw-past-body" id="poTwPastBody" style="display:none"></div>
+    </div>
+    </div>
+  </div>
+
+  <div data-panel="plan" id="planView" hidden></div>
+
+  <div class="card" data-panel="progress" hidden>
     <!-- Filters -->
     <div class="po-filters">
       <div class="po-seg-row">
@@ -1468,46 +1445,9 @@ img, video, canvas, svg { max-width: 100%; }
       <div class="po-no-ex" id="noExMsg" style="display:none">No exercises here yet. Tap <strong>+</strong> to add one.</div>
     </div>
 
-    <!-- Log a set -->
     <div class="po-sub-section">
-      <div class="po-sub-title">Log today's top set</div>
-      <div class="po-bw-banner" id="bwBanner">Bodyweight — log reps only</div>
-      <div class="po-last-set" id="lastSet">
-        <span class="po-last-label">Last time</span>
-        <span class="po-last-value" id="lastSetValue"></span>
-        <span class="po-last-meta" id="lastSetMeta"></span>
-      </div>
-      <div class="po-log-grid" id="logGrid">
-        <div class="po-field" id="weightField">
-          <label id="weightLabel">Weight (kg)</label>
-          <div class="po-weight-row">
-            <button class="po-w-btn" id="weightDownBtn" type="button">−</button>
-            <input type="number" id="weightInput" step="0.5" inputmode="decimal" placeholder="0">
-            <button class="po-w-btn" id="weightUpBtn" type="button">+</button>
-          </div>
-        </div>
-        <div class="po-field">
-          <label>Reps</label>
-          <div class="po-reps-row" id="repsRow" data-value="8">
-            <button type="button" class="po-reps-pill" data-v="4">4</button>
-            <button type="button" class="po-reps-pill" data-v="5">5</button>
-            <button type="button" class="po-reps-pill" data-v="6">6</button>
-            <button type="button" class="po-reps-pill" data-v="7">7</button>
-            <button type="button" class="po-reps-pill active" data-v="8">8</button>
-            <button type="button" class="po-reps-pill" data-v="9">9</button>
-            <button type="button" class="po-reps-pill" data-v="10">10</button>
-            <button type="button" class="po-reps-pill" data-v="11">11</button>
-            <button type="button" class="po-reps-pill" data-v="12">12</button>
-          </div>
-        </div>
-      </div>
-      <button class="po-btn-primary" id="logBtn">Log set</button>
-    </div>
-
-    <!-- Prescription -->
-    <div class="po-sub-section">
-      <div class="po-sub-title">Next session</div>
-      <div id="rxWrap"></div>
+      <div class="po-sub-title">Strength over time</div>
+      <div id="strengthChart"></div>
     </div>
 
     <!-- Stats -->
@@ -1529,20 +1469,10 @@ img, video, canvas, svg { max-width: 100%; }
       </div>
     </div>
 
-    <!-- Trend -->
+    <!-- Prescription -->
     <div class="po-sub-section">
-      <div class="po-sub-title">Trend (last 10 sessions)</div>
-      <div class="po-spark-wrap">
-        <svg class="po-spark-svg" id="sparkline" viewBox="0 0 300 60" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="sparkGrad" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stop-color="rgba(255,255,255,0.18)"/>
-              <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
-            </linearGradient>
-          </defs>
-        </svg>
-        <div class="po-spark-empty" id="sparkEmpty">Need 2+ sessions for trend</div>
-      </div>
+      <div class="po-sub-title">Next session</div>
+      <div id="rxWrap"></div>
     </div>
 
     <!-- History -->
@@ -1553,35 +1483,89 @@ img, video, canvas, svg { max-width: 100%; }
       </div>
     </div>
 
-    <!-- Today's Workout — every set logged today, grouped by exercise.
-         "Mark done" stamps the day so the past-workouts list shows it
-         as a completed session. The volume here also feeds the
-         composition estimate at the top of the page. -->
-    <div class="po-sub-section">
-      <div class="po-sub-title">Today's workout</div>
-      <div class="po-tw" id="poTw">
-        <div class="po-tw-head">
-          <div>
-            <div class="po-tw-eyebrow" id="poTwDateLabel">TODAY</div>
-            <div class="po-tw-summary">
-              <span class="po-tw-summary-num" id="poTwSetCount">0</span>
-              <span class="po-tw-summary-label">sets</span>
-              <span class="po-tw-summary-sep">·</span>
-              <span class="po-tw-summary-vol" id="poTwTotalVol">0 kg lifted</span>
-            </div>
-          </div>
-          <button class="po-tw-done-btn" id="poTwDoneBtn" type="button">Mark workout done</button>
+  </div>
+
+  <div data-panel="body" hidden>
+  <!-- WEIGHT + PROGRESS PHOTOS -->
+  <div class="wt-section">
+    <div class="wt-divider"><span>WEIGHT</span></div>
+
+    <div class="wt-card">
+      <div class="wt-row">
+        <span class="wt-num" id="wtNum">—</span>
+        <span class="wt-unit" id="wtUnit">kg</span>
+      </div>
+      <div class="wt-delta hidden" id="wtDelta"></div>
+      <div class="wt-streak hidden" id="wtStreak">🔥<span id="wtStreakNum">0 day streak</span></div>
+
+      <div class="wt-empty" id="wtEmpty">Log your first weight to start tracking.</div>
+
+      <div class="wt-chart-wrap hidden" id="wtChartWrap">
+        <div class="wt-chart-yaxis">
+          <span id="wtYAxisMax">—</span>
+          <span id="wtYAxisMin">—</span>
         </div>
-        <ul class="po-tw-list" id="poTwList"></ul>
-        <div class="po-tw-empty" id="poTwEmpty">No sets logged today — log one above and it'll appear here.</div>
+        <svg class="wt-chart" viewBox="0 0 320 130" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="wtFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.25"/>
+              <stop offset="100%" stop-color="#6ee7b7" stop-opacity="0"/>
+            </linearGradient>
+            <filter id="wtGlow"><feGaussianBlur stdDeviation="1.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          </defs>
+          <line class="wt-grid" x1="0" y1="20" x2="320" y2="20"></line>
+          <line class="wt-grid" x1="0" y1="65" x2="320" y2="65"></line>
+          <line class="wt-grid" x1="0" y1="110" x2="320" y2="110"></line>
+          <g id="wtChartContent"></g>
+        </svg>
+        <div class="wt-meta" id="wtMeta">0 entries</div>
       </div>
 
-      <button type="button" class="po-tw-past-toggle" id="poTwPastToggle" aria-expanded="false">
-        <span>Past workouts <span class="po-tw-past-count" id="poTwPastCount">0</span></span>
-        <span class="po-tw-past-arrow" id="poTwPastArrow">▾</span>
-      </button>
-      <div class="po-tw-past-body" id="poTwPastBody" style="display:none"></div>
+      <div class="wt-legend hidden" id="wtLegend">
+        <span class="wt-legend-item"><span class="wt-legend-dot"></span>DAILY</span>
+        <span class="wt-legend-item"><span class="wt-legend-dot wt-legend-dot-avg"></span>7-DAY AVG</span>
+      </div>
+
+      <!-- Composition estimate — uses strength trend + weight trend to guess
+           how much of recent weight change was muscle vs fat. -->
+      <div class="wt-comp hidden" id="wtComp">
+        <div class="wt-comp-h">
+          <span class="wt-comp-label">Composition estimate</span>
+          <span class="wt-comp-window" id="wtCompWindow">last 30d</span>
+        </div>
+        <div class="wt-comp-headline" id="wtCompHeadline">—</div>
+        <div class="wt-comp-bars" id="wtCompBars"></div>
+        <div class="wt-comp-foot" id="wtCompFoot">—</div>
+      </div>
+
+      <div class="wt-locked hidden" id="wtLocked">
+        <div class="wt-locked-info">
+          <span class="wt-locked-check">✓</span>
+          <div>
+            <div class="wt-locked-label">LOGGED TODAY</div>
+            <div class="wt-locked-value" id="wtLockedValue">— kg</div>
+          </div>
+        </div>
+        <button class="wt-edit-btn" id="wtEditBtn">Edit</button>
+      </div>
+
+      <div class="wt-input-row" id="wtInputRow">
+        <div class="wt-input-top">
+          <input type="number" step="0.1" class="wt-input" id="wtInput" placeholder="Enter weight" inputmode="decimal" aria-label="Today's weight">
+          <span class="wt-unit-static" id="wtUnitStatic">kg</span>
+          <button class="wt-save-btn" id="wtSaveBtn">Save</button>
+        </div>
+      </div>
     </div>
+
+    <button class="wt-progress-link" id="wtProgressLink" type="button" aria-label="Open progress photos">
+      <div>
+        <div class="wt-progress-label">PROGRESS PHOTOS</div>
+        <div class="wt-progress-count" id="wtProgressCount">0 photos</div>
+      </div>
+      <span class="wt-progress-arrow">→</span>
+    </button>
+  </div>
   </div>
 </div>
 
@@ -1631,23 +1615,6 @@ img, video, canvas, svg { max-width: 100%; }
   </div>
 </div>
 
-<!-- Rotation editor modal -->
-<div class="po-modal-bg" id="rotModalBg">
-  <div class="po-modal">
-    <h3>Edit split rotation</h3>
-    <p style="font-size:12px;color:var(--text-3);margin:-6px 0 14px;line-height:1.45;">
-      Days cycle in this order, repeating forever. Today is whichever entry is highlighted.
-      Use <strong>Today is →</strong> to jump the cycle to a different starting day.
-    </p>
-    <div class="rot-list" id="rotList"></div>
-    <button class="po-add-row-btn" id="rotAddBtn">+ Add day</button>
-    <div class="po-modal-actions">
-      <button class="po-btn-secondary" id="rotCancel">Cancel</button>
-      <button class="po-btn-primary" id="rotSave">Save</button>
-    </div>
-  </div>
-</div>
-
 <!-- Settings Modal -->
 <div class="po-modal-bg" id="setModalBg">
   <div class="po-modal" style="max-width: 480px;">
@@ -1689,6 +1656,7 @@ img, video, canvas, svg { max-width: 100%; }
   </div>
 </div>
 
+<script src="gym-core.js"></script>
 <script>
 (function() {
   // ============================================================
@@ -1831,14 +1799,13 @@ img, video, canvas, svg { max-width: 100%; }
     const f = getFiltered();
     const noMsg = $('noExMsg');
     const editBtn = $('editExBtn');
-    const logBtn = $('logBtn');
     if (!f.length) {
       sel.innerHTML = '<option>—</option>';
-      sel.disabled = true; editBtn.disabled = true; logBtn.disabled = true;
+      sel.disabled = true; editBtn.disabled = true;
       noMsg.style.display = 'block'; state.currentEx = null;
       return;
     }
-    sel.disabled = false; editBtn.disabled = false; logBtn.disabled = false;
+    sel.disabled = false; editBtn.disabled = false;
     noMsg.style.display = 'none';
     if (!f.find(e => e.id === state.currentEx)) state.currentEx = f[0].id;
     sel.innerHTML = f.map(e => {
@@ -1847,47 +1814,11 @@ img, video, canvas, svg { max-width: 100%; }
       return '<option value="' + e.id + '"' + (e.id === state.currentEx ? ' selected' : '') + '>' + escape(e.name) + wLbl + sh + '</option>';
     }).join('');
   }
-  function renderForm() {
-    const ex = getCurrentEx();
-    const banner = $('bwBanner');
-    const wField = $('weightField');
-    const oneRmLbl = $('oneRmLabel');
-    const grid = $('logGrid');
-    $('weightLabel').textContent = 'Weight (' + unit() + ')';
-    if (ex && ex.bw) {
-      banner.classList.add('show');
-      wField.style.display = 'none';
-      grid.classList.add('po-bw-mode');
-      oneRmLbl.textContent = 'Best reps';
-    } else {
-      banner.classList.remove('show');
-      wField.style.display = '';
-      grid.classList.remove('po-bw-mode');
-      oneRmLbl.textContent = 'Est. 1RM';
-    }
-  }
-  function renderLastSet() {
-    const wrap = $('lastSet');
-    const v = $('lastSetValue');
-    const m = $('lastSetMeta');
-    const ex = getCurrentEx();
-    const logs = ex ? getLogs() : [];
-    if (!ex || !logs.length) { wrap.classList.remove('show'); return; }
-    const last = logs[logs.length - 1];
-    const setStr = ex.bw ? (last.reps + ' reps') : (last.weight + unit() + ' × ' + last.reps);
-    const d = new Date(last.date);
-    const da = Math.floor((Date.now() - d.getTime()) / 86400000);
-    const ago = da === 0 ? 'today' : da === 1 ? 'yesterday' : da + ' days ago';
-    v.textContent = setStr;
-    m.textContent = ago;
-    wrap.classList.add('show');
-  }
   function renderRx() {
     const wrap = $('rxWrap');
     const ex = getCurrentEx();
     if (!ex) { wrap.innerHTML = '<div class="po-rx-empty">Pick a gym and day above.</div>'; return; }
-    const logs = getLogs();
-    const rx = getRx(ex, logs);
+    const rx = getRx(ex, GymCore.sessions(getLogs(), ex.bw));
     if (!rx) {
       const sw = ex.startWeight, sr = ex.repMin;
       const head = ex.bw
@@ -1927,35 +1858,32 @@ img, video, canvas, svg { max-width: 100%; }
       if (cur > bestVal) best = l;
     });
     $('bestSet').textContent = ex.bw ? (best.reps + 'r') : (best.weight + '×' + best.reps);
-    $('sessionCount').textContent = logs.length;
+    $('sessionCount').textContent = GymCore.sessions(logs, ex.bw).length;
   }
-  function renderSparkline() {
-    const svg = $('sparkline');
-    const empty = $('sparkEmpty');
+  function renderChart() {
+    const box = $('strengthChart');
     const ex = getCurrentEx();
-    const logs = ex ? getLogs().slice(-10) : [];
-    if (logs.length < 2) {
-      svg.style.display = 'none'; empty.style.display = 'block';
-      return;
-    }
-    svg.style.display = 'block'; empty.style.display = 'none';
-    const vals = logs.map(l => ex.bw ? l.reps : estimate1RM(l.weight, l.reps));
-    const min = Math.min.apply(null, vals);
-    const max = Math.max.apply(null, vals);
-    const range = max - min || 1;
-    const W = 300, H = 60, pad = 4;
-    const pts = vals.map((v, i) => {
-      const x = pad + (W - pad * 2) * (i / (vals.length - 1));
-      const y = H - pad - (H - pad * 2) * ((v - min) / range);
-      return [x, y];
-    });
-    const linePath = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-    const fillPath = linePath + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + ' L' + pts[0][0].toFixed(1) + ' ' + H + ' Z';
-    // Keep <defs> in place; replace any prior paths
-    const defsHTML = '<defs><linearGradient id="sparkGrad" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="rgba(255,255,255,0.18)"/><stop offset="100%" stop-color="rgba(255,255,255,0)"/></linearGradient></defs>';
-    svg.innerHTML = defsHTML
-      + '<path class="po-spark-fill" d="' + fillPath + '"/>'
-      + '<path class="po-spark-line" d="' + linePath + '"/>';
+    const list = ex ? GymCore.sessions(getLogs(), ex.bw) : [];
+    if (!list.length) { box.innerHTML = '<div class="po-empty">Log this exercise to start the graph.</div>'; return; }
+    const u = ex.bw ? 'reps' : unit();
+    const vals = list.map(l => GymCore.strength(l, ex.bw));
+    const times = list.map(l => new Date(l.date).getTime());
+    let lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const span = times[times.length - 1] - times[0];
+    const x = t => span ? 42 + 266 * (t - times[0]) / span : 175;
+    const y = v => 140 - 125 * (v - lo) / (hi - lo);
+    const date = t => { const d = new Date(t); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(2); };
+    const pts = vals.map((v, i) => [x(times[i]).toFixed(1), y(v).toFixed(1)]);
+    box.innerHTML = '<svg class="gv-chart" viewBox="0 0 320 165" role="img" aria-label="Strength over time">'
+      + '<text x="0" y="18">' + Math.round(hi) + ' ' + u + '</text><text x="0" y="143">' + Math.round(lo) + ' ' + u + '</text>'
+      + '<path d="M' + pts.map(p => p.join(' ')).join(' L') + '"/>'
+      + pts.map((p, i) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="3.5"><title>' + date(times[i]) + ': '
+          + (ex.bw ? list[i].reps + ' reps' : list[i].weight + unit() + ' × ' + list[i].reps) + '</title></circle>').join('')
+      + (span ? '<text x="42" y="160">' + date(times[0]) + '</text><text x="308" y="160" text-anchor="end">' + date(times[times.length - 1]) + '</text>'
+              : '<text x="175" y="160" text-anchor="middle">' + date(times[0]) + '</text>')
+      + '</svg><div class="gv-muted">' + (ex.bw ? 'Most reps in one set, per training day.'
+          : 'Strength is your estimated one-rep max (weight and reps combined), best set per training day.') + '</div>';
   }
   function renderHistory() {
     const wrap = $('historyCard');
@@ -1981,30 +1909,19 @@ img, video, canvas, svg { max-width: 100%; }
         if (!confirm('Delete this log?')) return;
         const realIdx = parseInt(b.dataset.idx, 10);
         const arr = state.logs[state.currentEx] || [];
-        // realIdx is index in REVERSED list; map back to original
-        const origIdx = arr.length - 1 - realIdx;
-        arr.splice(origIdx, 1);
+        arr.splice(realIdx, 1);
         if (!arr.length) delete state.logs[state.currentEx];
         else state.logs[state.currentEx] = arr;
         saveState(); renderAll();
       });
     });
   }
-  // Compute today's split from state.splitRotation + state.splitAnchor.
-  // Returns the rotation entry name (e.g. "Push" or "Rest") AND the index.
+  // Today's workout from the weekly plan.
+  function weekPlan() { return GymCore.weekPlan(state.weekPlan, state.days); }
   function todaySplit() {
-    try {
-      const rot = state.splitRotation;
-      if (!rot || !rot.length) return { name: '—', index: 0 };
-      const a = new Date(state.splitAnchor.date);
-      const t = new Date();
-      a.setHours(0,0,0,0); t.setHours(0,0,0,0);
-      const diffDays = Math.round((t - a) / 86400000);
-      const idx = ((state.splitAnchor.index + diffDays) % rot.length + rot.length) % rot.length;
-      return { name: rot[idx], index: idx };
-    } catch (e) {
-      return { name: (state.splitRotation && state.splitRotation[0]) || '—', index: 0 };
-    }
+    const id = weekPlan()[new Date().getDay()];
+    const day = state.days.find(x => x.id === id);
+    return { id: day ? day.id : null, name: day ? day.name : 'Rest' };
   }
   function todayDateLabel() {
     const d = new Date();
@@ -2025,53 +1942,156 @@ img, video, canvas, svg { max-width: 100%; }
     splitEl.classList.toggle('is-rest', isRestName(split.name));
   }
 
-  // Build the rep buttons based on the current exercise's repMin/repMax.
-  // Always spans repMin → repMax + 2 (a small buffer for over-performing
-  // sets that trigger the upgrade signal), capped at 16 buttons total so
-  // wide ranges don't break the mobile layout.
-  function renderRepsRow() {
-    const row = document.getElementById('repsRow');
-    if (!row) return;
-    const ex = getCurrentEx();
-    let repMin, repMax;
-    if (ex) {
-      repMin = Math.max(1, parseInt(ex.repMin, 10) || 1);
-      repMax = Math.max(repMin, parseInt(ex.repMax, 10) || repMin);
-    } else {
-      repMin = 4; repMax = 12;
-    }
-    const upper = Math.max(repMax + 2, repMin + 5);
-    const end = Math.min(upper, repMin + 15);
-
-    // Preserve the previously-selected rep if it still fits in the new
-    // range; otherwise default to the target (repMax).
-    const prev = parseInt(row.dataset.value, 10);
-    const active = (prev >= repMin && prev <= end) ? prev : repMax;
-
-    let html = '';
-    for (let i = repMin; i <= end; i++) {
-      html += '<button type="button" class="po-reps-pill' +
-        (i === active ? ' active' : '') +
-        '" data-v="' + i + '">' + i + '</button>';
-    }
-    row.innerHTML = html;
-    row.dataset.value = String(active);
-  }
-
   function renderAll() {
     renderDayPill();
-    renderFilters(); renderSelect(); renderForm(); renderLastSet();
-    renderRepsRow();
-    renderRx(); renderStats(); renderSparkline(); renderHistory();
+    renderFilters(); renderSelect();
+    renderRx(); renderStats(); renderChart(); renderHistory();
     renderTodaysWorkout();
     renderPastWorkouts();
-    // Pre-fill weight input with last logged weight (or starting weight)
-    const ex = getCurrentEx();
-    if (ex && !ex.bw) {
-      const logs = getLogs();
-      const w = logs.length ? logs[logs.length - 1].weight : (ex.startWeight || 0);
-      $('weightInput').value = w;
+    renderWorkout();
+    renderPlanView();
+  }
+
+  // ---------- tabs ----------
+  function showView(name) {
+    document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== name; });
+    $('gymTabs').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    sessionStorage.setItem('gym_view', name);
+  }
+  $('gymTabs').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) showView(b.dataset.view); });
+
+  // ---------- small DOM helper (names are only ever set as text) ----------
+  function h(tag, props, children) {
+    const node = document.createElement(tag);
+    Object.assign(node, props);
+    (children || []).forEach(c => { if (c) node.append(c); });
+    return node;
+  }
+  function btn(label, cls, onclick) { return h('button', { type: 'button', className: cls, textContent: label, onclick }); }
+  function setText(ex, l) { return ex.bw ? l.reps + ' reps' : l.weight + unit() + ' × ' + l.reps; }
+  function exercisesFor(dayId) {
+    return state.exercises.filter(x => x.day === dayId && (x.gym === state.filterGym || x.gym === 'both'));
+  }
+  function gymSwitch(card) {
+    if (state.gyms.length < 2) return;
+    card.append(h('div', { className: 'gv-row' }, state.gyms.map(g =>
+      btn(g.name, 'po-seg-btn' + (g.id === state.filterGym ? ' active' : ''),
+        () => { state.filterGym = g.id; state.currentEx = null; saveState(); renderAll(); }))));
+  }
+
+  // ---------- workout of the day ----------
+  let chosenDay = null;          // a different workout picked for this visit
+  const drafts = {};             // typed but not yet added
+
+  function renderWorkout() {
+    const box = $('workoutView'), split = todaySplit();
+    const dayId = chosenDay || split.id;
+    const head = h('div', { className: 'card' }, [
+      h('div', { className: 'po-sub-title', textContent: split.id ? 'Today: ' + split.name : 'Today is a rest day' }),
+      h('div', { className: 'gv-muted', textContent: nextText() }),
+      h('div', { className: 'gv-row' }, state.days.map(d =>
+        btn(d.name, 'po-seg-btn' + (d.id === dayId ? ' active' : ''), () => { chosenDay = d.id; renderWorkout(); })))
+    ]);
+    gymSwitch(head);
+    box.replaceChildren(head);
+    if (!dayId) return;
+    const list = exercisesFor(dayId);
+    if (!list.length) head.append(h('div', { className: 'po-empty', textContent: 'No exercises in this workout yet. Add them under Plan.' }));
+    list.forEach(ex => box.append(exerciseCard(ex)));
+  }
+
+  function nextText() {
+    const plan = weekPlan(), names = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    const today = new Date().getDay();
+    for (let i = 1; i <= 7; i++) {
+      const wd = (today + i) % 7;
+      const day = state.days.find(d => d.id === plan[wd]);
+      if (day) return 'Next: ' + day.name + ' on ' + names[wd] + '.';
     }
+    return 'Set your training days under Plan.';
+  }
+
+  function exerciseCard(ex) {
+    const all = state.logs[ex.id] || [];
+    const todayKey = GymCore.dayKey(new Date());
+    const done = all.filter(l => GymCore.dayKey(l.date) === todayKey);
+    const before = GymCore.sessions(all.filter(l => GymCore.dayKey(l.date) !== todayKey), ex.bw);
+    const last = before[before.length - 1], rx = getRx(ex, before);
+    const target = rx ? { weight: rx.weight, reps: rx.reps } : { weight: ex.startWeight || 0, reps: ex.repMin };
+    const prev = done.length ? done[done.length - 1] : target;
+    const draft = drafts[ex.id] || { weight: prev.weight, reps: prev.reps };
+
+    const weight = h('input', { type: 'number', className: 'gv-in', step: ex.step || 2.5, min: 0, inputMode: 'decimal', value: draft.weight, ariaLabel: ex.name + ' weight' });
+    const reps = h('input', { type: 'number', className: 'gv-in', step: 1, min: 1, inputMode: 'numeric', value: draft.reps, ariaLabel: ex.name + ' reps' });
+    weight.oninput = reps.oninput = () => { drafts[ex.id] = { weight: weight.value, reps: reps.value }; };
+    const error = h('div', { className: 'gv-muted' });
+
+    return h('div', { className: 'card' }, [
+      h('div', { className: 'po-sub-title', textContent: ex.name }),
+      h('div', { className: 'gv-muted', textContent: 'Target ' + ex.repMin + '–' + ex.repMax + ' reps · '
+        + (last ? 'Last best: ' + setText(ex, last) : 'Not logged yet')
+        + (rx ? ' · Aim for ' + setText(ex, rx) : '') }),
+      ...done.map((l, i) => h('div', { className: 'gv-row' }, [
+        h('span', { className: 'grow', textContent: 'Set ' + (i + 1) + ': ' + setText(ex, l) }),
+        btn('×', 'po-hist-del', () => {
+          all.splice(all.indexOf(l), 1);
+          if (!all.length) delete state.logs[ex.id];
+          saveState(); renderAll(); wtRender();
+        })
+      ])),
+      h('div', { className: 'gv-row' }, [
+        ex.bw ? null : weight, ex.bw ? null : h('span', { className: 'gv-muted', textContent: unit() + ' ×' }),
+        reps, h('span', { className: 'gv-muted', textContent: 'reps' }),
+        btn('Add set ' + (done.length + 1), 'po-btn-secondary', () => {
+          const r = parseInt(reps.value, 10), w = ex.bw ? 0 : parseFloat(weight.value);
+          if (!(r > 0) || (!ex.bw && !(w > 0))) { error.textContent = ex.bw ? 'Enter the reps.' : 'Enter a weight and reps.'; return; }
+          (state.logs[ex.id] = state.logs[ex.id] || []).push({ weight: w, reps: r, date: new Date().toISOString() });
+          delete drafts[ex.id];
+          saveState(); renderAll(); wtRender();
+        })
+      ]),
+      error
+    ]);
+  }
+
+  // ---------- plan ----------
+  function renderPlanView() {
+    const names = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    const plan = weekPlan(), draft = Object.assign({}, plan);
+    const note = h('div', { className: 'gv-muted', textContent: '3 workouts and 4 rest days a week.' });
+    const week = h('div', { className: 'card' }, [h('div', { className: 'po-sub-title', textContent: 'Training week' }), note]);
+    [1, 2, 3, 4, 5, 6, 0].forEach(wd => {
+      const select = h('select', { className: 'gv-in', ariaLabel: names[wd] },
+        [h('option', { value: '', textContent: 'Rest' })].concat(state.days.map(d => h('option', { value: d.id, textContent: d.name }))));
+      select.value = state.days.some(d => d.id === plan[wd]) ? plan[wd] : '';
+      select.onchange = () => {
+        if (select.value) draft[wd] = select.value; else delete draft[wd];
+        note.textContent = GymCore.planError(draft) || 'Ready to save.';
+      };
+      week.append(h('div', { className: 'gv-row' }, [h('span', { textContent: names[wd], style: 'width:92px' }), select]));
+    });
+    week.append(h('div', { className: 'gv-row' }, [btn('Save week', 'po-btn-primary', () => {
+      const problem = GymCore.planError(draft);
+      if (problem) { note.textContent = problem; return; }
+      state.weekPlan = draft;
+      chosenDay = null;
+      saveState(); renderAll();
+    })]));
+
+    const lists = state.days.map(d => {
+      const card = h('div', { className: 'card' }, [h('div', { className: 'po-sub-title', textContent: d.name + ' exercises' })]);
+      exercisesFor(d.id).forEach(ex => card.append(h('div', { className: 'gv-row' }, [
+        h('span', { className: 'grow', textContent: ex.name + ' · ' + ex.repMin + '–' + ex.repMax + ' reps' }),
+        btn('Edit', 'po-btn-secondary', () => openExModal('edit', ex))
+      ])));
+      card.append(h('div', { className: 'gv-row' }, [btn('+ Add exercise', 'po-btn-secondary', () => {
+        state.filterDay = d.id; openExModal('add');
+      })]));
+      return card;
+    });
+    const gyms = h('div', {});
+    if (state.gyms.length > 1) { const card = h('div', { className: 'card' }, [h('div', { className: 'po-sub-title', textContent: 'Gym' })]); gymSwitch(card); gyms.append(card); }
+    $('planView').replaceChildren(week, gyms, ...lists);
   }
 
   // ============================================================
@@ -2101,7 +2121,7 @@ img, video, canvas, svg { max-width: 100%; }
     const byDay = {};
     state.exercises.forEach(ex => {
       (state.logs[ex.id] || []).forEach(l => {
-        const dk = l.date.slice(0, 10);
+        const dk = GymCore.dayKey(l.date);
         if (!byDay[dk]) byDay[dk] = [];
         byDay[dk].push({ ex, log: l });
       });
@@ -2233,11 +2253,7 @@ img, video, canvas, svg { max-width: 100%; }
   // ============================================================
   // EVENT WIRING
   // ============================================================
-  // Tap the day pill → opens the rotation editor so you can rename /
-  // reorder / add / delete entries (e.g. switch Push/Pull/Legs/Rest to
-  // Legs/Arms/Back/Chest). Long-press isn't a thing on web reliably so
-  // this is the only action — the day filter still auto-snaps on load.
-  $('dayPill').addEventListener('click', () => openRotationModal());
+  $('dayPill').addEventListener('click', () => showView('plan'));
 
   // First-load nicety: if today's split matches one of the day filters
   // by name (case-insensitive) and the user hasn't manually picked one,
@@ -2252,46 +2268,6 @@ img, video, canvas, svg { max-width: 100%; }
   $('exSelect').addEventListener('change', e => {
     state.currentEx = e.target.value; saveState(); renderAll();
   });
-  $('weightDownBtn').addEventListener('click', () => {
-    const ex = getCurrentEx(); if (!ex || ex.bw) return;
-    const w = parseFloat($('weightInput').value) || 0;
-    $('weightInput').value = Math.max(0, w - (ex.step || 2.5));
-  });
-  $('weightUpBtn').addEventListener('click', () => {
-    const ex = getCurrentEx(); if (!ex || ex.bw) return;
-    const w = parseFloat($('weightInput').value) || 0;
-    $('weightInput').value = w + (ex.step || 2.5);
-  });
-  // Delegated click handler — reps row is regenerated per exercise via
-  // renderRepsRow(), so we listen on the container rather than the
-  // individual buttons.
-  $('repsRow').addEventListener('click', (e) => {
-    const p = e.target.closest('.po-reps-pill');
-    if (!p) return;
-    $('repsRow').querySelectorAll('.po-reps-pill').forEach(x => x.classList.remove('active'));
-    p.classList.add('active');
-    $('repsRow').dataset.value = p.dataset.v;
-  });
-  $('logBtn').addEventListener('click', () => {
-    const ex = getCurrentEx();
-    if (!ex) return;
-    const reps = parseInt($('repsRow').dataset.value, 10) || 0;
-    if (reps <= 0) { alert('Pick a rep count.'); return; }
-    const w = ex.bw ? 0 : (parseFloat($('weightInput').value) || 0);
-    if (!ex.bw && w <= 0) { alert('Enter a weight.'); return; }
-    const arr = state.logs[ex.id] || [];
-    arr.push({ weight: w, reps: reps, date: new Date().toISOString() });
-    state.logs[ex.id] = arr;
-    saveState(); renderAll();
-    // Strength changed → composition estimate may shift
-    if (typeof wtRender === 'function') wtRender();
-    // Tiny pulse on the button so the user feels the save
-    const btn = $('logBtn');
-    btn.style.transition = 'transform 0.15s';
-    btn.style.transform = 'scale(0.96)';
-    setTimeout(() => { btn.style.transform = ''; }, 160);
-  });
-
   // ============================================================
   // EXERCISE MODAL (add / edit)
   // ============================================================
@@ -2397,105 +2373,6 @@ img, video, canvas, svg { max-width: 100%; }
     editingExId = null;
     saveState();
     $('exModalBg').classList.remove('show');
-    renderAll();
-  });
-
-  // ============================================================
-  // ROTATION EDITOR (tap the day pill)
-  // Edit the split cycle in place: rename, reorder, add, delete.
-  // "Today is →" jumps the cycle anchor to any entry, so you can change
-  // both the order AND which day in that order is "today".
-  // ============================================================
-  let rotDraft = null;          // working copy while modal is open
-  let rotDraftTodayIdx = 0;     // which entry IS today in the draft
-
-  function openRotationModal() {
-    rotDraft = (state.splitRotation || []).slice();
-    if (!rotDraft.length) rotDraft = ['Push', 'Pull', 'Legs', 'Rest'];
-    rotDraftTodayIdx = todaySplit().index;
-    if (rotDraftTodayIdx >= rotDraft.length) rotDraftTodayIdx = 0;
-    renderRotList();
-    $('rotModalBg').classList.add('show');
-  }
-
-  function renderRotList() {
-    const list = $('rotList');
-    list.innerHTML = rotDraft.map((name, i) => {
-      const isToday = (i === rotDraftTodayIdx);
-      return '<div class="rot-row ' + (isToday ? 'is-today' : '') + '" data-i="' + i + '">'
-        + '<span class="rot-row-num">' + (i + 1) + '</span>'
-        + '<input type="text" value="' + escape(name) + '" placeholder="e.g. Arms" maxlength="30">'
-        + (isToday
-            ? '<span class="rot-today-tag">TODAY</span>'
-            : '<button type="button" class="rot-today-btn" data-action="today">Today is →</button>')
-        + '<button type="button" class="rot-mini" data-action="up"   aria-label="Move up">↑</button>'
-        + '<button type="button" class="rot-mini" data-action="down" aria-label="Move down">↓</button>'
-        + '<button type="button" class="rot-mini rot-mini-del" data-action="del" aria-label="Delete">×</button>'
-        + '</div>';
-    }).join('');
-    list.querySelectorAll('.rot-row').forEach(row => {
-      const i = parseInt(row.dataset.i, 10);
-      row.querySelector('input').addEventListener('input', e => { rotDraft[i] = e.target.value; });
-      const upBtn = row.querySelector('[data-action="up"]');
-      const dnBtn = row.querySelector('[data-action="down"]');
-      const delBtn = row.querySelector('[data-action="del"]');
-      const todayBtn = row.querySelector('[data-action="today"]');
-      if (upBtn) upBtn.addEventListener('click', () => {
-        if (i === 0) return;
-        [rotDraft[i-1], rotDraft[i]] = [rotDraft[i], rotDraft[i-1]];
-        if (rotDraftTodayIdx === i)   rotDraftTodayIdx = i - 1;
-        else if (rotDraftTodayIdx === i - 1) rotDraftTodayIdx = i;
-        renderRotList();
-      });
-      if (dnBtn) dnBtn.addEventListener('click', () => {
-        if (i >= rotDraft.length - 1) return;
-        [rotDraft[i+1], rotDraft[i]] = [rotDraft[i], rotDraft[i+1]];
-        if (rotDraftTodayIdx === i)   rotDraftTodayIdx = i + 1;
-        else if (rotDraftTodayIdx === i + 1) rotDraftTodayIdx = i;
-        renderRotList();
-      });
-      if (delBtn) delBtn.addEventListener('click', () => {
-        if (rotDraft.length <= 1) { alert('Need at least one day in the cycle.'); return; }
-        rotDraft.splice(i, 1);
-        if (rotDraftTodayIdx >= rotDraft.length) rotDraftTodayIdx = rotDraft.length - 1;
-        else if (i < rotDraftTodayIdx) rotDraftTodayIdx--;
-        renderRotList();
-      });
-      if (todayBtn) todayBtn.addEventListener('click', () => {
-        rotDraftTodayIdx = i;
-        renderRotList();
-      });
-    });
-  }
-
-  $('rotAddBtn').addEventListener('click', () => {
-    rotDraft.push('New day');
-    renderRotList();
-    // Focus the newly added input
-    setTimeout(() => {
-      const inputs = $('rotList').querySelectorAll('input');
-      const last = inputs[inputs.length - 1];
-      if (last) { last.focus(); last.select(); }
-    }, 30);
-  });
-  $('rotCancel').addEventListener('click', () => {
-    $('rotModalBg').classList.remove('show');
-    rotDraft = null;
-  });
-  $('rotSave').addEventListener('click', () => {
-    // Trim + drop empty entries
-    const cleaned = rotDraft.map(s => (s || '').trim()).filter(Boolean);
-    if (!cleaned.length) { alert('Need at least one day in the cycle.'); return; }
-    let newTodayIdx = rotDraftTodayIdx;
-    if (newTodayIdx >= cleaned.length) newTodayIdx = 0;
-    state.splitRotation = cleaned;
-    state.splitAnchor = {
-      date: new Date().toISOString().slice(0, 10),
-      index: newTodayIdx
-    };
-    saveState();
-    $('rotModalBg').classList.remove('show');
-    rotDraft = null;
     renderAll();
   });
 
@@ -3316,6 +3193,7 @@ img, video, canvas, svg { max-width: 100%; }
   renderAll();
   wtRender();
   photosRender();
+  showView(sessionStorage.getItem('gym_view') || 'workout');
 
 })();
 </script>
