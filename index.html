@@ -1294,8 +1294,8 @@ body::after {
   );
 
   // ---------- Boot ----------
+  processStreak();   // before rollover, which deletes the older lists
   rollover();
-  processStreak();
   loadToday();
   loadTomorrow();
   renderStreak();

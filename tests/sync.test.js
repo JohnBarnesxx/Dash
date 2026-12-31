@@ -108,3 +108,25 @@ test('a newer change from another device still wins over a load-time write', asy
   assert.equal(b.localStorage.getItem('water'), 'from phone');
   assert.equal(cloud.water.value, 'from phone');
 });
+
+// Like the Main page: count yesterday for the streak, then move it into today.
+function newDay(s) {
+  const old = s.getItem('goals:yesterday');
+  if (old === null) return;
+  const list = JSON.parse(old);
+  s.setItem('streak', list.every((g) => g.done) ? '1' : '0');
+  s.setItem('goals:today', JSON.stringify(list.filter((g) => !g.done)));
+  s.removeItem('goals:yesterday');
+}
+
+test('a device with an old copy does not decide the streak or carried goals', async () => {
+  const cloud = { 'goals:yesterday': row('[{"done":false}]'), streak: row('0') };
+  const laptop = browser(cloud);
+  await laptop.open();
+  cloud['goals:yesterday'] = row('[{"done":true}]', 2); // ticked on the phone
+  await laptop.open(newDay);
+  assert.equal(cloud.streak.value, '1');
+  assert.equal(laptop.localStorage.getItem('streak'), '1');
+  assert.equal(cloud['goals:today'].value, '[]');
+  assert.equal(await laptop.open(newDay), 0);
+});

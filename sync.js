@@ -19,7 +19,7 @@
   var rawSet = Storage.prototype.setItem;
   var rawRemove = Storage.prototype.removeItem;
   var client = null, userId = null, ready = false, timer = null, busy = null;
-  var loadWrites = {};             // keys the page itself changed while opening
+  var loadWrites = {};             // keys changed while opening: did each exist before?
 
   function isData(k) { return k.indexOf('sb-') !== 0 && k.indexOf('dash_sync_') !== 0; }
   function dataKeys() {
@@ -40,9 +40,9 @@
 
   // Writes made while a page is still loading may only be the page's own
   // defaults, so they are not uploaded until pull() has compared them.
-  function changed(k) {
+  function changed(k, existed) {
     if (!isData(k)) return;
-    if (!ready) { loadWrites[k] = true; return; }
+    if (!ready) { if (!(k in loadWrites)) loadWrites[k] = existed; return; }
     var d = readDirty();
     d[k] = Date.now() + Math.random();
     writeDirty(d);
@@ -53,12 +53,12 @@
   Storage.prototype.setItem = function (k, v) {
     var before = this === localStorage ? localStorage.getItem(k) : null;
     rawSet.call(this, k, v);
-    if (this === localStorage && before !== String(v)) changed(String(k));
+    if (this === localStorage && before !== String(v)) changed(String(k), before !== null);
   };
   Storage.prototype.removeItem = function (k) {
     var had = this === localStorage && localStorage.getItem(k) !== null;
     rawRemove.call(this, k);
-    if (had) changed(String(k));
+    if (had) changed(String(k), true);
   };
 
   function row(k) {
@@ -92,19 +92,31 @@
     var res = await client.from(TABLE).select('key,value,updated_at');
     if (res.error) throw res.error;
     var dirty = readDirty(), seen = readSeen(), remote = {}, applied = false;
+    // Has the cloud moved on since this browser last saw it? If so, whatever the
+    // page worked out while opening came from old data and is done again.
+    var fresh = res.data.some(function (r) {
+      return !dirty[r.key] && isData(r.key) && seen[r.key] !== Date.parse(r.updated_at) &&
+        localStorage.getItem(r.key) !== r.value;
+    });
     res.data.forEach(function (r) {
       remote[r.key] = true;
       if (dirty[r.key] || !isData(r.key)) return;
-      var version = Date.parse(r.updated_at), known = seen[r.key] === version;
-      seen[r.key] = version;
+      seen[r.key] = Date.parse(r.updated_at);
       if (localStorage.getItem(r.key) === r.value) return;
       // The page tidied data it already had (such as the daily goal rollover):
       // keep that and upload it. Restoring the cloud copy would reload forever.
-      if (known && loadWrites[r.key]) { dirty[r.key] = Date.now(); return; }
+      if (!fresh && r.key in loadWrites) { dirty[r.key] = Date.now(); return; }
       if (r.value === null) rawRemove.call(localStorage, r.key);
       else rawSet.call(localStorage, r.key, r.value);
       applied = true;
     });
+    if (fresh) {
+      Object.keys(loadWrites).forEach(function (k) {
+        if (loadWrites[k] || remote[k]) return;
+        rawRemove.call(localStorage, k);
+        delete dirty[k];
+      });
+    }
     // Anything only this device has gets uploaded.
     dataKeys().forEach(function (k) { if (!remote[k]) dirty[k] = Date.now(); });
     writeDirty(dirty);
