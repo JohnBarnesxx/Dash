@@ -10,6 +10,7 @@
   var TABLE = 'dash_state';
   var DIRTY = 'dash_sync_dirty';   // keys changed here but not yet uploaded
   var OWNER = 'dash_sync_user';    // whose data this browser holds
+  var SEEN = 'dash_sync_seen';     // cloud version of each key this browser last had
 
   // Set when the page was opened from a password email.
   var recovering = location.hash.indexOf('type=recovery') !== -1;
@@ -18,6 +19,7 @@
   var rawSet = Storage.prototype.setItem;
   var rawRemove = Storage.prototype.removeItem;
   var client = null, userId = null, ready = false, timer = null, busy = null;
+  var loadWrites = {};             // keys the page itself changed while opening
 
   function isData(k) { return k.indexOf('sb-') !== 0 && k.indexOf('dash_sync_') !== 0; }
   function dataKeys() {
@@ -31,11 +33,16 @@
     try { return JSON.parse(localStorage.getItem(DIRTY)) || {}; } catch (e) { return {}; }
   }
   function writeDirty(d) { rawSet.call(localStorage, DIRTY, JSON.stringify(d)); }
+  function readSeen() {
+    try { return JSON.parse(localStorage.getItem(SEEN)) || {}; } catch (e) { return {}; }
+  }
+  function writeSeen(s) { rawSet.call(localStorage, SEEN, JSON.stringify(s)); }
 
-  // Writes made while a page is still loading are the page's own defaults,
-  // so they only count as changes once the first download has finished.
+  // Writes made while a page is still loading may only be the page's own
+  // defaults, so they are not uploaded until pull() has compared them.
   function changed(k) {
-    if (!ready || !isData(k)) return;
+    if (!isData(k)) return;
+    if (!ready) { loadWrites[k] = true; return; }
     var d = readDirty();
     d[k] = Date.now() + Math.random();
     writeDirty(d);
@@ -65,8 +72,12 @@
       var pending = readDirty();
       var failed = false;
       for (var k in pending) {
-        var res = await client.from(TABLE).upsert(row(k), { onConflict: 'user_id,key' });
+        var sent = row(k);
+        var res = await client.from(TABLE).upsert(sent, { onConflict: 'user_id,key' });
         if (res.error) { failed = true; continue; }
+        var seen = readSeen();
+        seen[k] = Date.parse(sent.updated_at);
+        writeSeen(seen);
         var now = readDirty();
         if (now[k] === pending[k]) { delete now[k]; writeDirty(now); }
       }
@@ -78,12 +89,18 @@
 
   // Downloads cloud data. Returns true if anything on this device changed.
   async function pull() {
-    var res = await client.from(TABLE).select('key,value');
+    var res = await client.from(TABLE).select('key,value,updated_at');
     if (res.error) throw res.error;
-    var dirty = readDirty(), remote = {}, applied = false;
+    var dirty = readDirty(), seen = readSeen(), remote = {}, applied = false;
     res.data.forEach(function (r) {
       remote[r.key] = true;
-      if (dirty[r.key] || !isData(r.key) || localStorage.getItem(r.key) === r.value) return;
+      if (dirty[r.key] || !isData(r.key)) return;
+      var version = Date.parse(r.updated_at), known = seen[r.key] === version;
+      seen[r.key] = version;
+      if (localStorage.getItem(r.key) === r.value) return;
+      // The page tidied data it already had (such as the daily goal rollover):
+      // keep that and upload it. Restoring the cloud copy would reload forever.
+      if (known && loadWrites[r.key]) { dirty[r.key] = Date.now(); return; }
       if (r.value === null) rawRemove.call(localStorage, r.key);
       else rawSet.call(localStorage, r.key, r.value);
       applied = true;
@@ -91,12 +108,14 @@
     // Anything only this device has gets uploaded.
     dataKeys().forEach(function (k) { if (!remote[k]) dirty[k] = Date.now(); });
     writeDirty(dirty);
+    writeSeen(seen);
     return applied;
   }
 
   function wipeLocal() {
     dataKeys().forEach(function (k) { rawRemove.call(localStorage, k); });
     rawRemove.call(localStorage, DIRTY);
+    rawRemove.call(localStorage, SEEN);
     rawRemove.call(localStorage, OWNER);
   }
 
