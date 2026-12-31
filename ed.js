@@ -31,7 +31,7 @@
       });
     } else if (d.restDay) lines.push('Today is a rest day, so do take it easy. You have earned it.');
     if (d.bed) lines.push('May I suggest retiring at ' + d.bed + '.');
-    lines.push('That is everything. I wish you a most productive day.');
+    lines.push('That is everything. I shall be here should you need any help later. Simply tap my face at the top.');
     return lines;
   }
 
@@ -191,6 +191,49 @@
     };
   }
 
+  // A fixed number of AI questions a day, safely inside Groq's free allowance.
+  var LIMIT = 40, USAGE = 'ed_usage_v1';
+  function used() {
+    var u = read(USAGE, {});
+    return u.date === new Date().toDateString() ? u.used : 0;
+  }
+  function remaining() { return Math.max(0, LIMIT - used()); }
+  function countOne() { localStorage.setItem(USAGE, JSON.stringify({ date: new Date().toDateString(), used: used() + 1 })); }
+  function leftText() { return remaining() + ' of ' + LIMIT + ' AI questions left today'; }
+
+  // ---------- George, the downloaded voice ----------
+  var GEORGE = 'dash_sync_ed_george';   // downloaded on this device
+  var worker = null, jobs = {}, jobId = 0, onProgress = null, audio = null;
+  function george(text) {
+    if (!worker) {
+      worker = new Worker('ed-voice.js', { type: 'module' });
+      worker.onmessage = function (e) {
+        var m = e.data;
+        if (m.progress !== undefined) { if (onProgress) onProgress(m.progress); return; }
+        var job = jobs[m.id];
+        delete jobs[m.id];
+        if (job) { if (m.error) job.reject(new Error(m.error)); else job.resolve(m); }
+      };
+      worker.onerror = function () {
+        Object.keys(jobs).forEach(function (k) { jobs[k].reject(new Error('voice unavailable')); });
+        jobs = {};
+        worker.terminate();
+        worker = null;
+      };
+    }
+    return new Promise(function (resolve, reject) {
+      jobs[++jobId] = { resolve: resolve, reject: reject };
+      worker.postMessage({ id: jobId, text: text });
+    });
+  }
+  // Must first be called from a tap, or the browser stays silent.
+  function audioContext() {
+    var Ctx = root.AudioContext || root.webkitAudioContext;
+    if (!audio && Ctx) audio = new Ctx();
+    if (audio && audio.state !== 'running') audio.resume().catch(function () {});
+    return audio;
+  }
+
   // ---------- screen ----------
   var CSS = '#ed{position:fixed;inset:0;z-index:100001;background:radial-gradient(circle at 50% 35%,#0e1a2b,#050608 70%);color:#eee;' +
     'display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;font:16px system-ui,sans-serif;' +
@@ -223,6 +266,9 @@
     '#ed.talking .ed-body{animation:ed-nod 2.3s ease-in-out infinite}' +
     '#ed.talking .ed-ring::before,#ed.talking .ed-ring::after{animation-duration:1.1s}#ed.talking .ed-ring::after{animation-delay:.55s}' +
     '#ed .ed-name{font-weight:800;letter-spacing:.4em;color:#7fd2ff}' +
+    '#ed.brief .ed-say,#ed.brief .ed-chips,#ed.brief .ed-ask,#ed.brief .ed-buttons,#ed.brief select,#ed.brief .ed-count,#ed.brief .ed-george{display:none}' +
+    '#ed.brief.hint .ed-say{display:block}#ed .ed-count{font-size:12px;color:#7a8594}' +
+    '#ed .ed-george{padding:8px 14px;border-radius:10px;border:1px solid #2fb4ff;background:none;color:#9fd8ff;font:13px system-ui}' +
     '#ed .ed-say{max-width:520px;min-height:3em;text-align:center;line-height:1.5}' +
     '#ed .ed-buttons{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}' +
     '#ed .ed-buttons button,#ed select{padding:10px 18px;border-radius:10px;border:1px solid #2a3442;background:#10141b;color:#eee;font:inherit}' +
@@ -281,6 +327,8 @@
     if (openPanel || window.self !== window.top) return;
     var run = 0, current = [], frame = 0, blinkTimer = 0, watch = 0, open = 0;
     var lips = [], lipStart = 0, lines = [], listening = null;
+    var source = null, meter = null, wave = null, leaving = 0;
+    var brief = mode === 'brief';
     if (!document.getElementById('edStyle')) document.head.append(el('style', { id: 'edStyle', textContent: CSS }));
     var img = function (cls) { return el('img', { src: 'ed.webp', alt: '', className: cls || '' }); };
     var spot = function (cls, x, y) { var n = el('span', { className: cls }); n.style.left = x; n.style.top = y; return n; };
@@ -288,7 +336,7 @@
     var say = el('div', { className: 'ed-say' });
     say.setAttribute('aria-live', 'polite');
     var ring = el('button', { type: 'button', className: 'ed-ring', ariaLabel: 'Hear it from Ed', onclick: function () {
-      if (box.classList.contains('talking')) { stop(); idle(); } else speak(lines);
+      if (box.classList.contains('talking')) { if (brief) close(); else { stop(); idle(); } } else speak(lines);
     } }, [
       el('span', { className: 'ed-face' }, [el('span', { className: 'ed-body' }, [
         img(), el('span', { className: 'ed-gap' }), img('ed-jaw'),
@@ -299,11 +347,37 @@
     ]);
     ring.querySelectorAll('.ed-smoke')[1].style.animationDelay = '3s';
 
+    var history = [], asked = 0;
+    // Typed and spoken questions go to the AI (see supabase/functions/ed). If it
+    // cannot be reached, Ed answers from the figures by keyword as before.
     function ask(question) {
       question = question.trim();
-      if (question) speak(answer(question, stats()));
+      if (!question) return;
+      var data = stats(), turn = ++asked, sync = root.dashSync;
+      if (!sync) { speak(answer(question, data)); return; }
+      if (!remaining()) {
+        speak(['I have answered all ' + LIMIT + ' of my questions for today, so I shall reply from your figures until midnight.']
+          .concat(answer(question, data)));
+        return;
+      }
+      speak(['One moment, please.']);   // said during the tap, which keeps sound allowed
+      data.now = new Date().toString().slice(0, 21);
+      var timeout = new Promise(function (resolve) { setTimeout(resolve, 15000, {}); });
+      Promise.race([sync.client.functions.invoke('ed', { body: { question: question, data: data, history: history } }), timeout])
+        .catch(function () { return {}; })
+        .then(function (res) {
+          if (turn !== asked || openPanel !== box) return;
+          var text = res.data && res.data.answer;
+          if (!text) { speak(answer(question, data)); return; }
+          countOne();
+          counter.textContent = leftText();
+          history = history.concat({ role: 'user', content: question }, { role: 'assistant', content: text }).slice(-6);
+          // One caption per sentence, without breaking numbers such as 2.5.
+          speak((text.match(/[\s\S]+?(?:[.!?]+(?=\s|$)|$)/g) || [text]).map(function (x) { return x.trim(); })
+            .concat('That leaves ' + count(remaining(), 'question') + ' for today.'));
+        });
     }
-    var field = el('input', { type: 'text', placeholder: 'Ask about your statistics', ariaLabel: 'Ask Ed', enterKeyHint: 'send' });
+    var field = el('input', { type: 'text', placeholder: 'Ask me anything', ariaLabel: 'Ask Ed', enterKeyHint: 'send' });
     field.onkeydown = function (e) { if (e.key === 'Enter') { ask(field.value); field.value = ''; } };
     var Recognition = root.SpeechRecognition || root.webkitSpeechRecognition;
     var mic = Recognition && el('button', { type: 'button', textContent: '🎤', ariaLabel: 'Ask aloud', onclick: function () {
@@ -317,7 +391,8 @@
       try { listening.start(); } catch (e) {}
     } });
     var chips = el('div', { className: 'ed-chips' }, ['My goals', 'My strength', 'Workouts', 'Body weight', 'Streak'].map(function (label) {
-      return el('button', { type: 'button', textContent: label, onclick: function () { ask(label); } });
+      // Shortcuts read the figures directly, without using the AI allowance.
+      return el('button', { type: 'button', textContent: label, onclick: function () { asked++; speak(answer(label, stats())); } });
     }));
 
     var voiceSelect = el('select', { ariaLabel: "Ed's voice", onchange: function () {
@@ -332,9 +407,39 @@
     }
 
     var skip = el('button', { type: 'button', onclick: close });
+    var counter = el('div', { className: 'ed-count', textContent: leftText() });
+    var useGeorge = el('button', { type: 'button', className: 'ed-george' });
+    function labelGeorge() {
+      useGeorge.textContent = localStorage.getItem(GEORGE) ? "Use the device's voice instead" : "Download George's British voice (about 90 MB)";
+    }
+    useGeorge.onclick = function () {
+      stop();
+      if (localStorage.getItem(GEORGE)) {
+        localStorage.removeItem(GEORGE);
+        labelGeorge();
+        speak(['Very well. I shall use the voice of this device.']);
+        return;
+      }
+      audioContext();
+      useGeorge.disabled = true;
+      useGeorge.textContent = 'Downloading… keep this open';
+      onProgress = function (p) { useGeorge.textContent = 'Downloading… ' + p + '%'; };
+      george('').then(function () {
+        localStorage.setItem(GEORGE, '1');
+        if (openPanel === box) speak(['Splendid. This is my new voice. I do hope you like it.']);
+      }, function () {
+        say.textContent = "My apologies, the voice could not be downloaded on this device. I shall carry on as before.";
+      }).then(function () { onProgress = null; useGeorge.disabled = false; labelGeorge(); });
+    };
+    labelGeorge();
     var box = el('div', { id: 'ed' }, [ring, el('div', { className: 'ed-name', textContent: 'ED' }), say,
-      chips, el('div', { className: 'ed-ask' }, [field, mic]),
-      el('div', { className: 'ed-buttons' }, [skip]), voiceSelect]);
+      counter, chips, el('div', { className: 'ed-ask' }, [field, mic]),
+      el('div', { className: 'ed-buttons' }, [skip]), useGeorge, voiceSelect]);
+    if (brief) {
+      box.className = 'brief';
+      // Skip: tap anywhere around him.
+      box.onclick = function (e) { if (e.target === box) close(); };
+    }
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Ed');
 
@@ -344,6 +449,12 @@
       if (box.classList.contains('talking')) lips.forEach(function (p) {
         if (t > p.at && t < p.at + p.len) target = Math.max(target, p.open * Math.sin(Math.PI * (t - p.at) / p.len));
       });
+      if (source && meter) {
+        meter.getByteTimeDomainData(wave);
+        var sum = 0;
+        for (var i = 0; i < wave.length; i++) sum += Math.pow((wave[i] - 128) / 128, 2);
+        target = Math.min(1, Math.sqrt(sum / wave.length) * 6);
+      }
       open += (target - open) * 0.4;
       box.style.setProperty('--open', open.toFixed(3));
       frame = requestAnimationFrame(animate);
@@ -354,12 +465,69 @@
       blinkTimer = setTimeout(blink, 2200 + Math.random() * 3800);
     }
 
-    function idle() { skip.textContent = 'Close'; say.textContent = 'Tap me to hear it again, or ask me anything about your figures.'; }
+    function idle() { skip.textContent = 'Close'; say.textContent = 'Tap me to hear it again, or ask me anything.'; }
     function stop() {
       run++;
       clearTimeout(watch);
+      clearTimeout(leaving);
       box.classList.remove('talking');
+      if (source) { source.onended = null; source.stop(); source = null; }
       if (synth) synth.cancel();
+    }
+    // After the last sentence: the welcome screen leaves by itself.
+    function finished() {
+      box.classList.remove('talking');
+      chirp(false);
+      if (brief) leaving = setTimeout(close, 1500); else idle();
+    }
+    function blocked() {
+      stop();
+      box.classList.add('hint');
+      skip.textContent = 'Skip';
+      say.textContent = 'Kindly tap me and I shall begin.';
+    }
+
+    // George: each sentence is made while the one before it is playing.
+    function speakGeorge(auto) {
+      var mine = run, ctx = audioContext();
+      if (!ctx || (auto && ctx.state !== 'running' && !ctx.resume)) { blocked(); return; }
+      var made = [];
+      function make(i) { if (i < lines.length && !made[i]) made[i] = george(lines[i]); return made[i]; }
+      function fallback() {
+        if (mine !== run) return;
+        localStorage.removeItem(GEORGE);
+        labelGeorge();
+        speak(lines, auto);
+      }
+      say.textContent = brief ? '' : 'One moment, please.';
+      (function play(i) {
+        // Decoding empties the data it is given, so it gets a copy.
+        make(i).then(function (out) { return ctx.decodeAudioData(out.wav.slice(0)); }).then(function (buffer) {
+          if (mine !== run) return;
+          if (ctx.state !== 'running') { blocked(); return; }
+          source = ctx.createBufferSource();
+          source.buffer = buffer;
+          meter = ctx.createAnalyser();
+          meter.fftSize = 512;
+          wave = new Uint8Array(meter.fftSize);
+          source.connect(meter);
+          meter.connect(ctx.destination);
+          // A very short echo gives him a faint metallic edge.
+          var delay = ctx.createDelay(), mix = ctx.createGain();
+          delay.delayTime.value = 0.007;
+          mix.gain.value = 0.28;
+          meter.connect(delay); delay.connect(mix); mix.connect(ctx.destination);
+          say.textContent = lines[i];
+          box.classList.add('talking');
+          source.onended = function () {
+            source = null;
+            if (i + 1 < lines.length) play(i + 1); else finished();
+          };
+          source.start();
+          var next = make(i + 1);
+          if (next) next.catch(function () {});
+        }, fallback);
+      })(0);
     }
     function close() {
       stop();
@@ -379,14 +547,21 @@
       stop();
       lines = text;
       skip.textContent = 'Skip';
-      if (!synth) { say.textContent = lines.join(' '); skip.textContent = 'Close'; return; }
+      box.classList.remove('hint');
+      if (localStorage.getItem(GEORGE) && root.Worker) {
+        if (!auto) chirp(true);
+        speakGeorge(auto);
+        return;
+      }
+      if (!synth) { box.classList.add('hint'); say.textContent = lines.join(' '); skip.textContent = 'Close'; return; }
       var mine = run, voice = bestVoice(englishVoices()), started = false;
       function failed() {
         if (mine !== run) return;
+        if (auto) { blocked(); return; }
         stop();
-        skip.textContent = auto ? 'Skip' : 'Close';
-        say.textContent = auto ? 'Your browser would like a tap first. Kindly tap me and I shall begin.'
-          : "My apologies, I can't use my voice here. " + lines.join(' ');
+        box.classList.add('hint');
+        skip.textContent = 'Close';
+        say.textContent = "My apologies, I can't use my voice here. " + lines.join(' ');
       }
       say.textContent = '';
       chirp(true);
@@ -411,9 +586,7 @@
         u.onerror = failed;
         u.onend = function () {
           if (mine !== run || i !== lines.length - 1) return;
-          box.classList.remove('talking');
-          chirp(false);
-          idle();
+          finished();
         };
         return u;
       });
@@ -436,7 +609,9 @@
       // Voices can arrive a moment after the page does.
       var mine = run;
       setTimeout(function () { if (mine === run && openPanel === box) speak(lines, true); }, 600);
-    } else speak(answer('my goals', stats()));
+    } else {
+      speak(answer('my goals', stats()).concat('You may ask me ' + LIMIT + ' questions a day, and ' + remaining() + ' remain today.'));
+    }
   }
 
   // His small face, at the left of the top bar.
@@ -466,7 +641,10 @@
   }
 
   root.Ed = { show: show, script: script, answer: answer };
-  window.addEventListener('dash-ready', function () { addFace(); if (sessionStorage.getItem(PENDING)) show('brief'); });
+  window.addEventListener('dash-ready', function () {
+    // Warm George up early, so that he can answer promptly.
+    if (window.self === window.top && localStorage.getItem(GEORGE) && root.Worker) george('').catch(function () {});
+    addFace(); if (sessionStorage.getItem(PENDING)) show('brief'); });
   window.addEventListener('pagehide', function () { if (synth) synth.cancel(); });
 
   document.addEventListener('DOMContentLoaded', function () {
