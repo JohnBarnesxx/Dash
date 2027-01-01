@@ -407,7 +407,10 @@
           .concat(answer(question, data)));
         return;
       }
-      speak(['One moment, please.']);   // said during the tap, which keeps sound allowed
+      // Sound must be unlocked during the tap. George would spend seconds preparing
+      // a holding phrase and delay the answer behind it, so it is only shown.
+      if (localStorage.getItem(GEORGE) && root.Worker) { stop(); audioContext(); say.textContent = 'One moment, please.'; }
+      else speak(['One moment, please.']);
       data.now = new Date().toString().slice(0, 21);
       var timeout = new Promise(function (resolve) { setTimeout(resolve, 15000, {}); });
       Promise.race([sync.client.functions.invoke('ed', { body: { question: question, data: data, history: history } }), timeout])
@@ -594,6 +597,8 @@
       }
       say.textContent = brief ? '' : 'One moment, please.';
       (function play(i) {
+        // The words appear at once; his voice follows when it is ready.
+        if (!brief) say.textContent = lines[i];
         // Decoding empties the data it is given, so it gets a copy.
         make(i).then(function (out) { return ctx.decodeAudioData(out.wav.slice(0)); }).then(function (buffer) {
           if (mine !== run) return;
