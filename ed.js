@@ -12,11 +12,11 @@
   // Sentences that never change. George saves their audio on the device, so he
   // can start speaking after sign-in without first loading his voice.
   var HELLO = ['Good morning', 'Good afternoon', 'Good evening'].map(function (g) {
-    return g + '. It is a pleasure to see you. Allow me to walk you through your day.';
+    return g + '. What a pleasure it is to see you. As your devoted assistant, may I walk you through your day?';
   });
   var NOTHING = 'I am delighted to report that nothing remains on your to do list.';
   var REST = 'Today is a rest day, so do take it easy. You have earned it.';
-  var FAREWELL = 'That is everything. I shall be here should you need any help later. Simply tap my face at the top.';
+  var FAREWELL = 'That is everything. I am always at your service. Whenever you need me, kindly tap my face at the top.';
   var FIXED = HELLO.concat(NOTHING, REST, FAREWELL);
 
   function script(d) {
@@ -59,7 +59,7 @@
         : ' It is level with where you began.';
       return line;
     }
-    if (/thank/.test(q)) return ['You are most welcome. It is my pleasure.'];
+    if (/thank/.test(q)) return ['You are most welcome. It is an honour to be your assistant.'];
     if (named.length) return named.slice(0, 3).map(lift);
     if (/streak/.test(q)) return ['Your day streak stands at ' + count(s.streak, 'day') + '.'];
     if (/water|drink|hydrat/.test(q)) return ['You have logged ' + count(s.water, 'drink') + ' of water today.'];
@@ -213,6 +213,15 @@
   // ---------- George, the downloaded voice ----------
   var GEORGE = 'dash_sync_ed_george';   // downloaded on this device
   var worker = null, jobs = {}, jobId = 0, onProgress = null, audio = null;
+  // Long sentences are made a phrase at a time, so the first words come sooner.
+  function phrases(line) {
+    if (line.length <= 60 || FIXED.indexOf(line) !== -1) return [line];
+    return (line.match(/[\s\S]+?(?:[,;:](?=\s)|$)/g) || [line]).reduce(function (out, part) {
+      var last = out.length - 1;
+      if (last >= 0 && out[last].length < 25) out[last] += part; else out.push(part.trim());
+      return out;
+    }, []);
+  }
   var CLIPS = 'ed-voice-northern-v1';
   function george(text) {
     if (FIXED.indexOf(text) === -1 || !root.caches) return synthesize(text);
@@ -409,7 +418,7 @@
     if (openPanel || window.self !== window.top) return;
     var run = 0, current = [], frame = 0, watch = 0, open = 0, changedSomething = false;
     var lips = [], lipStart = 0, lines = [], listening = null;
-    var source = null, meter = null, wave = null, leaving = 0;
+    var source = null, meter = null, wave = null, leaving = 0, drawn = 0;
     var brief = mode === 'brief';
     if (!document.getElementById('edStyle')) document.head.append(el('style', { id: 'edStyle', textContent: CSS }));
     var canvas = el('canvas', { width: 720, height: 720 });
@@ -542,7 +551,7 @@
       var voices = englishVoices(), best = bestVoice(voices);
       voiceSelect.replaceChildren.apply(voiceSelect, voices.map(function (v) { return el('option', { value: v.name, textContent: v.name }); }));
       if (best) voiceSelect.value = best.name;
-      voiceSelect.hidden = !voices.length;
+      voiceSelect.hidden = !voices.length || !!localStorage.getItem(GEORGE);
     }
 
     var skip = el('button', { type: 'button', onclick: close });
@@ -550,6 +559,7 @@
     var useGeorge = el('button', { type: 'button', className: 'ed-george' });
     function labelGeorge() {
       useGeorge.textContent = localStorage.getItem(GEORGE) ? "Use the device's voice instead" : "Download George's British voice (about 90 MB)";
+      voiceSelect.hidden = !!localStorage.getItem(GEORGE) || !voiceSelect.options.length;
     }
     useGeorge.onclick = function () {
       stop();
@@ -600,7 +610,11 @@
       if (since >= 1) blinkAt = now + 2200 + Math.random() * 3800;
       else if (since > 0) shut = Math.sin(Math.PI * since);
       box.style.setProperty('--open', open.toFixed(3));
-      if (portrait) portrait.draw({ t: now / 1000, open: open, blink: shut, talk: talking });
+      // Fewer frames while his voice is being made, which needs the processor.
+      if (portrait && now - drawn >= (Object.keys(jobs).length ? 66 : 30)) {
+        drawn = now;
+        portrait.draw({ t: now / 1000, open: open, blink: shut, talk: talking });
+      }
       frame = requestAnimationFrame(animate);
     }
 
@@ -630,19 +644,29 @@
     function speakGeorge(auto) {
       var mine = run, ctx = audioContext();
       if (!ctx || (auto && ctx.state !== 'running' && !ctx.resume)) { blocked(); return; }
-      var made = [];
-      function make(i) { if (i < lines.length && !made[i]) made[i] = george(lines[i]); return made[i]; }
-      function fallback() {
+      var made = [], retried = false;
+      var parts = lines.reduce(function (all, line) { return all.concat(phrases(line)); }, []);
+      function make(i) { if (i < parts.length && !made[i]) made[i] = george(parts[i]); return made[i]; }
+      // He keeps to his own voice: one fresh try, and after that the words alone.
+      function failed(i) {
         if (mine !== run) return;
-        localStorage.removeItem(GEORGE);
-        if (root.caches) root.caches.delete(CLIPS);   // in case saved audio is the fault
-        labelGeorge();
-        speak(lines, auto);
+        if (!retried) {
+          retried = true;
+          made = [];
+          // Saved audio might be the fault.
+          Promise.resolve(root.caches && root.caches.delete(CLIPS)).catch(function () {}).then(function () { play(i); });
+          return;
+        }
+        stop();
+        box.classList.add('hint');
+        skip.textContent = 'Close';
+        say.textContent = 'My apologies, my voice is unavailable just now. ' + lines.join(' ');
       }
       say.textContent = brief ? '' : 'One moment, please.';
-      (function play(i) {
+      function play(i) {
+        if (mine !== run) return;
         // The words appear at once; his voice follows when it is ready.
-        if (!brief) say.textContent = lines[i];
+        if (!brief) say.textContent = parts[i];
         // Decoding empties the data it is given, so it gets a copy.
         make(i).then(function (out) { return ctx.decodeAudioData(out.wav.slice(0)); }).then(function (buffer) {
           if (mine !== run) return;
@@ -659,17 +683,18 @@
           delay.delayTime.value = 0.007;
           mix.gain.value = 0.28;
           meter.connect(delay); delay.connect(mix); mix.connect(ctx.destination);
-          say.textContent = lines[i];
+          say.textContent = parts[i];
           box.classList.add('talking');
           source.onended = function () {
             source = null;
-            if (i + 1 < lines.length) play(i + 1); else finished();
+            if (i + 1 < parts.length) play(i + 1); else finished();
           };
           source.start();
           var next = make(i + 1);
           if (next) next.catch(function () {});
-        }, fallback);
-      })(0);
+        }, function () { failed(i); });
+      }
+      play(0);
     }
     function close() {
       stop();
