@@ -9,13 +9,22 @@
   function count(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
 
   // What Ed says, one sentence per entry. `d` is today's data, already filtered.
+  // Sentences that never change. George saves their audio on the device, so he
+  // can start speaking after sign-in without first loading his voice.
+  var HELLO = ['Good morning', 'Good afternoon', 'Good evening'].map(function (g) {
+    return g + '. It is a pleasure to see you. Allow me to walk you through your day.';
+  });
+  var NOTHING = 'I am delighted to report that nothing remains on your to do list.';
+  var REST = 'Today is a rest day, so do take it easy. You have earned it.';
+  var FAREWELL = 'That is everything. I shall be here should you need any help later. Simply tap my face at the top.';
+  var FIXED = HELLO.concat(NOTHING, REST, FAREWELL);
+
   function script(d) {
     var h = d.now.getHours();
-    var lines = [(h >= 5 && h < 12 ? 'Good morning.' : h >= 12 && h < 18 ? 'Good afternoon.' : 'Good evening.') +
-      ' It is a pleasure to see you. Allow me to walk you through your day.'];
+    var lines = [HELLO[h >= 5 && h < 12 ? 0 : h >= 12 && h < 18 ? 1 : 2]];
     var timed = d.tasks.filter(function (t) { return t.time; }).sort(function (a, b) { return a.time.localeCompare(b.time); });
     var rest = d.tasks.filter(function (t) { return !t.time; });
-    if (!d.tasks.length) lines.push('I am delighted to report that nothing remains on your to do list.');
+    if (!d.tasks.length) lines.push(NOTHING);
     else {
       lines.push('You have ' + count(d.tasks.length, 'task') + ' awaiting your attention.');
       timed.forEach(function (t) { lines.push('At ' + t.time + ', ' + t.text + ', if you please.'); });
@@ -29,9 +38,9 @@
       if (!d.workout.done) d.workout.exercises.forEach(function (x) {
         lines.push(x.name + (x.last ? ', where you last managed ' + x.last : '') + '.');
       });
-    } else if (d.restDay) lines.push('Today is a rest day, so do take it easy. You have earned it.');
+    } else if (d.restDay) lines.push(REST);
     if (d.bed) lines.push('May I suggest retiring at ' + d.bed + '.');
-    lines.push('That is everything. I shall be here should you need any help later. Simply tap my face at the top.');
+    lines.push(FAREWELL);
     return lines;
   }
 
@@ -204,7 +213,26 @@
   // ---------- George, the downloaded voice ----------
   var GEORGE = 'dash_sync_ed_george';   // downloaded on this device
   var worker = null, jobs = {}, jobId = 0, onProgress = null, audio = null;
+  var CLIPS = 'ed-voice-northern-v1';
   function george(text) {
+    if (FIXED.indexOf(text) === -1 || !root.caches) return synthesize(text);
+    var url = 'ed-clip?' + encodeURIComponent(text);
+    return root.caches.open(CLIPS).then(function (store) {
+      return store.match(url).then(function (hit) {
+        if (hit) return hit.arrayBuffer().then(function (wav) { return { wav: wav }; });
+        return synthesize(text).then(function (out) {
+          return store.put(url, new Response(out.wav.slice(0))).catch(function () {}).then(function () { return out; });
+        });
+      });
+    }).catch(function () { return synthesize(text); });
+  }
+  // Load the voice and save any fixed sentence not saved yet, one at a time.
+  function prepare() {
+    if (!localStorage.getItem(GEORGE) || !root.Worker) return;
+    FIXED.reduce(function (done, line) { return done.then(function () { return george(line); }); }, synthesize(''))
+      .catch(function () {});
+  }
+  function synthesize(text) {
     if (!worker) {
       worker = new Worker('ed-voice.js', { type: 'module' });
       worker.onmessage = function (e) {
@@ -632,7 +660,7 @@
       if (listening) { var rec = listening; listening = null; rec.abort(); }
       cancelAnimationFrame(frame);
       if (portrait) portrait.destroy();
-      if (changedSomething) location.reload();
+      if (changedSomething) location.reload(); else if (brief) prepare();
       sessionStorage.removeItem(PENDING);
       document.removeEventListener('keydown', onKey);
       if (synth) synth.removeEventListener('voiceschanged', fillVoices);
@@ -706,7 +734,7 @@
       say.textContent = 'One moment, please.';
       // Voices can arrive a moment after the page does.
       var mine = run;
-      setTimeout(function () { if (mine === run && openPanel === box) speak(lines, true); }, 600);
+      setTimeout(function () { if (mine === run && openPanel === box) speak(lines, true); }, localStorage.getItem(GEORGE) ? 0 : 600);
     } else {
       speak(answer('my goals', stats()).concat('You may ask me ' + LIMIT + ' questions a day, and ' + remaining() + ' remain today.'));
     }
@@ -740,9 +768,11 @@
 
   root.Ed = { show: show, script: script, answer: answer, apply: applyActions };
   window.addEventListener('dash-ready', function () {
-    // Warm George up early, so that he can answer promptly.
-    if (window.self === window.top && localStorage.getItem(GEORGE) && root.Worker) george('').catch(function () {});
-    addFace(); if (sessionStorage.getItem(PENDING)) show('brief'); });
+    addFace();
+    if (sessionStorage.getItem(PENDING)) show('brief');
+    // Warm George up early. After sign-in this waits until his welcome is over.
+    else if (window.self === window.top) prepare();
+  });
   window.addEventListener('pagehide', function () { if (synth) synth.cancel(); });
 
   document.addEventListener('DOMContentLoaded', function () {
