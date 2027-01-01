@@ -294,39 +294,6 @@
   }
 
   // ---------- screen ----------
-  var CSS = '#ed{position:fixed;inset:0;z-index:100001;background:radial-gradient(circle at 50% 35%,#0e1a2b,#050608 70%);color:#eee;' +
-    'display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;font:16px system-ui,sans-serif;' +
-    'padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto}' +
-    '#ed .ed-ring{position:relative;width:min(72vw,38vh,400px);aspect-ratio:1;flex:none;border:0;padding:0;background:none;cursor:pointer;border-radius:50%}' +
-    '#ed .ed-ring::before,#ed .ed-ring::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid #2fb4ff;animation:ed-pulse 3s ease-out infinite}' +
-    '#ed .ed-ring::after{animation-delay:1.5s}' +
-    '#ed .ed-face{position:absolute;inset:0;border-radius:50%;overflow:hidden;box-shadow:0 0 40px rgba(47,180,255,0.35)}' +
-    '#ed .ed-face img,#ed .ed-face canvas{position:absolute;inset:0;width:100%;height:100%;display:block}' +
-    '#ed .ed-face canvas{opacity:0}' +
-    '#ed.talking .ed-ring::before,#ed.talking .ed-ring::after{animation-duration:1.1s}#ed.talking .ed-ring::after{animation-delay:.55s}' +
-    '#ed .ed-name{font-weight:800;letter-spacing:.4em;color:#7fd2ff}' +
-    '#ed.brief .ed-say,#ed.brief .ed-chips,#ed.brief .ed-ask,#ed.brief .ed-buttons,#ed.brief select,#ed.brief .ed-count,#ed.brief .ed-george{display:none}' +
-    '#ed.brief.hint .ed-say{display:block}#ed .ed-count{font-size:12px;color:#7a8594}' +
-    '#ed .ed-george{padding:8px 14px;border-radius:10px;border:1px solid #2fb4ff;background:none;color:#9fd8ff;font:13px system-ui}' +
-    '#ed .ed-say{max-width:520px;min-height:3em;text-align:center;line-height:1.5}' +
-    '#ed .ed-buttons{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}' +
-    '#ed .ed-buttons button,#ed select{padding:10px 18px;border-radius:10px;border:1px solid #2a3442;background:#10141b;color:#eee;font:inherit}' +
-    '#ed select{max-width:80vw;font-size:13px;color:#9aa}' +
-    '#ed .ed-status{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:.3em;color:#3dff9a;border:1px solid currentColor;border-radius:99px;padding:3px 12px}' +
-    '#ed[data-state=LISTENING] .ed-status{color:#ffd166}#ed[data-state=THINKING] .ed-status{color:#c58bff}#ed[data-state=SPEAKING] .ed-status{color:#2fb4ff}' +
-    '#ed[data-state=THINKING] .ed-ring::before{border-style:dashed;animation:ed-spin 2s linear infinite}' +
-    '#ed .ed-log{width:min(520px,100%);flex:none;height:118px;overflow:auto;box-sizing:border-box;padding:8px 10px;text-align:left;color-scheme:dark;scrollbar-width:thin;scrollbar-color:#16364f transparent;' +
-    'font:12px/1.6 ui-monospace,Consolas,monospace;color:#7fd2ff;border:1px solid #16364f;border-radius:10px;' +
-    'background:repeating-linear-gradient(0deg,rgba(47,180,255,.06) 0 1px,transparent 1px 4px),rgba(4,12,22,.75)}' +
-    '#ed .ed-log div{animation:ed-type .35s ease-out;white-space:pre-wrap}#ed .ed-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#ed .ed-chips button{padding:7px 12px;border-radius:99px;border:1px solid #16364f;background:rgba(4,12,22,.75);color:#9fd8ff;font:12px ui-monospace,Consolas,monospace}#ed .ed-ask{display:flex;gap:8px}#ed .ed-ask input,#ed .ed-ask button{padding:10px 12px;border-radius:10px;border:1px solid #16364f;background:#0b121c;color:#eee;font:inherit}#ed .ed-ask input{width:min(320px,64vw)}#ed.brief .ed-ask,#ed.brief .ed-chips{display:none}' +
-    '#ed .ed-log .ok{color:#3dff9a}#ed .ed-log .wait{color:#ffd166}#ed .ed-log .bad{color:#ff7b7b}#ed .ed-log .old{opacity:.55}' +
-    '#ed.brief .ed-status,#ed.brief .ed-log,#ed.brief .ed-confirm{display:none}#ed .ed-confirm[hidden]{display:none}' +
-    '#ed .ed-confirm{display:flex;gap:10px}#ed .ed-confirm button{padding:9px 18px;border-radius:10px;border:1px solid #3dff9a;background:#0b1a12;color:#3dff9a;font:700 13px system-ui}' +
-    '#ed .ed-confirm button+button{border-color:#ff7b7b;background:#1d0f11;color:#ff7b7b}' +
-    '@keyframes ed-spin{to{transform:rotate(360deg)}}@keyframes ed-type{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}' +
-    '@keyframes ed-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.14);opacity:0}}' +
-    '@media (prefers-reduced-motion:reduce){#ed *,#ed *::before,#ed *::after{animation:none!important}}';
-
   function el(tag, props, children) {
     var node = document.createElement(tag);
     Object.assign(node, props);
@@ -424,12 +391,11 @@
   // mode 'brief': after signing in, he starts by himself.
   // mode 'goals': his small face was tapped.
   function show(mode) {
-    if (openPanel || window.self !== window.top) return;
+    if (openPanel || window.self !== window.top || !root.EdHud) return;
     var run = 0, current = [], frame = 0, watch = 0, open = 0, changedSomething = false;
     var lips = [], lipStart = 0, lines = [], listening = null;
     var source = null, meter = null, wave = null, leaving = 0, drawn = 0;
     var brief = mode === 'brief';
-    if (!document.getElementById('edStyle')) document.head.append(el('style', { id: 'edStyle', textContent: CSS }));
     var canvas = el('canvas', { width: 720, height: 720 });
     var still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var portrait = !still && root.EdFace ? root.EdFace.create(canvas) : null;
@@ -459,6 +425,7 @@
     }
     function commit(steps) {
       var made = acts.commit(steps);
+      hud.refresh();
       made.done.forEach(function (s) { log('[' + s.verb + '] ' + s.label, 'ok'); record(s.verb, s.label); });
       if (made.done.length) {
         log('committed ' + made.done.length + ' change(s)', 'ok');
@@ -466,6 +433,7 @@
         undo.hidden = false;
         undo.onclick = function () {
           made.undo();
+          hud.refresh();
           undo.hidden = true;
           log('rolled back', 'wait');
           record('UNDO', made.done.length + ' change(s)');
@@ -489,6 +457,36 @@
       el('button', { type: 'button', textContent: 'Cancel', onclick: function () { settle(false); } })
     ]);
     var undo = el('button', { type: 'button', className: 'ed-george', textContent: 'Undo that', hidden: true });
+    // What the panels show.
+    function panelData() {
+      var now = today(), figures = stats(), G = root.GymCore, calendar = G.dayKey(new Date());
+      var timed = read('daily_tasks_v1', []);
+      figures.todos = read('goals:' + G.dayKey(Date.now() - 6 * 3600e3), []).filter(function (x) { return x.text; }).map(function (x) {
+        var r = timed.filter(function (t) { return t.text === x.text; })[0];
+        return { text: x.text, done: !!x.done, time: (r && r.time) || '' };
+      });
+      figures.upcoming = read('planner_tasks_v1', []).filter(function (x) { return !x.done && x.deadline; })
+        .map(function (x) { return { text: x.text, date: x.deadline, task: true, late: x.deadline < calendar }; })
+        .concat(read('planner_events_v1', []).filter(function (e) { return e.date >= calendar; })
+          .map(function (e) { return { text: e.title, date: e.date }; }))
+        .sort(function (a, b) { return a.date.localeCompare(b.date); }).slice(0, 7);
+      figures.workout = now.workout;
+      figures.restDay = now.restDay;
+      return figures;
+    }
+    // A button in a panel. He stays quiet unless something needs confirming.
+    function act(request) {
+      if (!acts) return;
+      var found = acts.prepare([request]);
+      if (found.missed.length || !found.steps.length) { log('could not change that one', 'bad'); return; }
+      if (!found.steps[0].risky) { commit(found.steps); return; }
+      waiting = found.steps;
+      confirmBar.hidden = false;
+      log('[' + found.steps[0].verb + '?] ' + found.steps[0].label, 'wait');
+      stop();
+      say.textContent = 'Shall I ' + found.steps[0].verb.toLowerCase() + ' it? Confirm or cancel.';
+      confirmBar.scrollIntoView({ block: 'center' });
+    }
     // Typed and spoken questions go to the AI (see supabase/functions/ed). If it
     // cannot be reached, Ed answers from the figures by keyword as before.
     function ask(question) {
@@ -664,14 +662,13 @@
       }).then(function () { onProgress = null; useGeorge.disabled = false; labelGeorge(); });
     };
     labelGeorge();
-    var box = el('div', { id: 'ed' }, [ring, el('div', { className: 'ed-name', textContent: 'ED' }), status, say,
-      confirmBar, undo, screen, counter, chips, el('div', { className: 'ed-ask' }, [field, mic]),
-      el('div', { className: 'ed-buttons' }, [skip]), Recognition && wakeButton, useGeorge, voiceSelect]);
-    if (brief) {
-      box.className = 'brief';
-      // Skip: tap anywhere around him.
-      box.onclick = function (e) { if (e.target === box) close(); };
-    }
+    var askBar = el('div', { className: 'ed-ask' }, [field, mic]);
+    var hud = root.EdHud.build({ ring: ring, say: say, status: status, confirm: confirmBar, undo: undo, log: screen, count: counter,
+      chips: chips, ask: askBar, skip: skip, wake: Recognition && wakeButton, george: useGeorge, voices: voiceSelect },
+      { data: panelData, act: act }, brief);
+    var box = hud.box;
+    // Skip: tap anywhere around him.
+    if (brief) box.onclick = function (e) { if (e.target === box) close(); };
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Ed');
 
@@ -696,9 +693,10 @@
       else if (since > 0) shut = Math.sin(Math.PI * since);
       box.style.setProperty('--open', open.toFixed(3));
       // Fewer frames while his voice is being made, which needs the processor.
-      if (portrait && now - drawn >= (Object.keys(jobs).length ? 66 : 30)) {
+      if (now - drawn >= (Object.keys(jobs).length ? 66 : 30)) {
         drawn = now;
-        portrait.draw({ t: now / 1000, open: open, blink: shut, talk: talking });
+        hud.draw(still ? 0 : now / 1000, still ? 0 : open, state);
+        if (portrait) portrait.draw({ t: now / 1000, open: open, blink: shut, talk: talking });
       }
       frame = requestAnimationFrame(animate);
     }
@@ -901,13 +899,17 @@
   }
 
   // Timeline's progress rules, so his figures match that page.
+  var loading = null;
   function loadRules() {
-    ['planner.js', 'timeline-core.js', 'ed-face.js', 'ed-actions.js'].forEach(function (src) {
-      if (document.querySelector('script[src="' + src + '"]')) return;
-      var tag = el('script', { src: src });
-      tag.async = false;
-      document.head.append(tag);
-    });
+    loading = loading || Promise.all(['planner.js', 'timeline-core.js', 'ed-face.js', 'ed-actions.js', 'ed-hud.js'].map(function (src) {
+      if (document.querySelector('script[src="' + src + '"]')) return null;
+      return new Promise(function (done) {
+        var tag = el('script', { src: src, onload: done, onerror: done });
+        tag.async = false;
+        document.head.append(tag);
+      });
+    }));
+    return loading;
   }
 
   root.Ed = { show: show, script: script, answer: answer };
@@ -917,9 +919,11 @@
   window.addEventListener('dash-ready', function () {
     ready = true;
     addFace();
-    if (sessionStorage.getItem(PENDING)) show('brief');
-    // Warm George up early. After sign-in this waits until his welcome is over.
-    else if (window.self === window.top) prepare();
+    loadRules().then(function () {
+      if (sessionStorage.getItem(PENDING)) show('brief');
+      // Warm George up early. After sign-in this waits until his welcome is over.
+      else if (window.self === window.top) prepare();
+    });
   });
   window.addEventListener('pagehide', function () { stopWake(); if (synth) synth.cancel(); });
 
