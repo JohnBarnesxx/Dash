@@ -240,19 +240,23 @@
         if (m.progress !== undefined) { if (onProgress) onProgress(m.progress); return; }
         var job = jobs[m.id];
         delete jobs[m.id];
-        if (job) { if (m.error) job.reject(new Error(m.error)); else job.resolve(m); }
+        if (!job) return;
+        if (!m.error) { job.resolve(m); return; }
+        job.reject(new Error(m.error));
+        discard(m.error);   // a failed engine cannot be reused
       };
-      worker.onerror = function () {
-        Object.keys(jobs).forEach(function (k) { jobs[k].reject(new Error('voice unavailable')); });
-        jobs = {};
-        worker.terminate();
-        worker = null;
-      };
+      worker.onerror = function () { discard('the voice engine did not start'); };
     }
     return new Promise(function (resolve, reject) {
       jobs[++jobId] = { resolve: resolve, reject: reject };
       worker.postMessage({ id: jobId, text: text });
     });
+  }
+  function discard(why) {
+    Object.keys(jobs).forEach(function (k) { jobs[k].reject(new Error(why)); });
+    jobs = {};
+    if (worker) worker.terminate();
+    worker = null;
   }
   // Must first be called from a tap, or the browser stays silent.
   function audioContext() {
@@ -486,7 +490,15 @@
     function listen() {
       if (listening) { listening.stop(); return; }   // second tap: done talking
       stop(); idle();
-      var rec = new Recognition(), heard = '', sent = false, problem = '';
+      var rec = new Recognition(), heard = '', sent = false, problem = '', timer = 0;
+      // Stops after a silence. Some browsers never report the end, so it is forced.
+      function wait(ms) {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          rec.stop();
+          timer = setTimeout(function () { problem = problem || (heard ? '' : 'no-speech'); rec.onend(); rec.abort(); }, 1500);
+        }, ms);
+      }
       function send() { if (!sent && heard) { sent = true; ask(heard); } }
       listening = rec;
       rec.lang = 'en-GB';
@@ -494,10 +506,12 @@
       rec.onresult = function (e) {
         heard = Array.prototype.map.call(e.results, function (x) { return x[0].transcript; }).join(' ');
         field.value = heard;
+        wait(2000);
         if (e.results[e.results.length - 1].isFinal) { rec.stop(); send(); }
       };
       rec.onerror = function (e) { problem = e.error; };
       rec.onend = function () {
+        clearTimeout(timer);
         if (listening !== rec) return;
         listening = null;
         mic.textContent = '🎤';
@@ -512,6 +526,7 @@
       mic.textContent = '⏹';
       say.textContent = 'I am listening. Tap the square when you have finished.';
       audioContext();   // the tap lets him answer aloud
+      wait(9000);
       try { rec.start(); } catch (err) { problem = err.name; rec.onend(); }
     }
     var chips = el('div', { className: 'ed-chips' }, ['My goals', 'My strength', 'Workouts', 'Body weight', 'Streak'].map(function (label) {
@@ -551,8 +566,8 @@
       george('').then(function () {
         localStorage.setItem(GEORGE, '1');
         if (openPanel === box) speak(['Splendid. This is my new voice. I do hope you like it.']);
-      }, function () {
-        say.textContent = "My apologies, the voice could not be downloaded on this device. I shall carry on as before.";
+      }, function (e) {
+        say.textContent = 'My apologies, the voice could not be downloaded on this device. The reason given: ' + String(e.message).slice(0, 140);
       }).then(function () { onProgress = null; useGeorge.disabled = false; labelGeorge(); });
     };
     labelGeorge();
@@ -620,6 +635,7 @@
       function fallback() {
         if (mine !== run) return;
         localStorage.removeItem(GEORGE);
+        if (root.caches) root.caches.delete(CLIPS);   // in case saved audio is the fault
         labelGeorge();
         speak(lines, auto);
       }
