@@ -17,7 +17,8 @@
   var NOTHING = 'I am delighted to report that nothing remains on your to do list.';
   var REST = 'Today is a rest day, so do take it easy. You have earned it.';
   var FAREWELL = 'That is everything. I am always at your service. Whenever you need me, kindly tap my face at the top.';
-  var FIXED = HELLO.concat(NOTHING, REST, FAREWELL);
+  var SERVICE = 'At your service.';
+  var FIXED = HELLO.concat(NOTHING, REST, FAREWELL, SERVICE);
 
   function script(d) {
     var h = d.now.getHours();
@@ -196,7 +197,13 @@
       exercises: exercises, trained7: within(7), trained30: within(30), next: next, weight: weight,
       streak: (read('goal_streak_v1', {}).count) || 0,
       water: (read('po_water_v1', {}).logs || {})[calendar] || 0,
-      wake: hours.wake, bed: hours.bed
+      wake: hours.wake, bed: hours.bed,
+      // Names he may need when changing things. Last, as long data is cut off.
+      everyday: read('daily_tasks_v1', []).map(function (x) { return { text: x.text, time: x.time }; }),
+      tomorrow: read('goals:' + G.dayKey(Date.now() + 18 * 3600e3), []).map(function (x) { return x.text; }),
+      events: read('planner_events_v1', []).filter(function (e) { return e.date >= calendar; })
+        .sort(function (a, b) { return a.date.localeCompare(b.date); }).slice(0, 15).map(function (e) { return { title: e.title, date: e.date }; }),
+      tasks: tasks.filter(function (x) { return !x.done; }).slice(0, 25).map(function (x) { return x.text; })
     };
   }
 
@@ -286,68 +293,6 @@
     });
   }
 
-  // Things Ed may change. Only additions and ticks, and each batch can be undone.
-  function applyActions(actions) {
-    var before = {}, lines = [];
-    function save(key, value) {
-      if (!(key in before)) before[key] = localStorage.getItem(key);
-      localStorage.setItem(key, JSON.stringify(value));
-    }
-    var G = root.GymCore, calendar = G.dayKey(new Date());
-    var todayKey = 'goals:' + G.dayKey(Date.now() - 6 * 3600e3), tomorrowKey = 'goals:' + G.dayKey(Date.now() + 18 * 3600e3);
-    function addGoal(key, text) {
-      var goals = read(key, []);
-      if (goals.some(function (g) { return g.text === text; })) return false;
-      goals.push({ text: text, done: false });
-      save(key, goals);
-      return true;
-    }
-    (Array.isArray(actions) ? actions : []).slice(0, 8).forEach(function (a) {
-      var text = String((a && a.text) || '').trim().slice(0, 120);
-      if (a.type === 'add_todo' && text) {
-        if (addGoal(a.day === 'tomorrow' ? tomorrowKey : todayKey, text)) {
-          lines.push('I have added ' + text + (a.day === 'tomorrow' ? ' for tomorrow.' : ' to today.'));
-        }
-      } else if (a.type === 'complete_todo' && text) {
-        var goals = read(todayKey, []), q = text.toLowerCase();
-        var open = goals.filter(function (g) { return !g.done; });
-        var match = open.filter(function (g) { return g.text.toLowerCase() === q; });
-        if (!match.length) match = open.filter(function (g) { return g.text.toLowerCase().indexOf(q) !== -1; });
-        if (match.length !== 1) return;
-        match[0].done = true;
-        match[0].doneAt = Date.now();
-        save(todayKey, goals);
-        lines.push('I have ticked off ' + match[0].text + '.');
-      } else if (a.type === 'add_daily' && text) {
-        var daily = read('daily_tasks_v1', []), time = /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time) ? a.time : '';
-        if (daily.some(function (t) { return t.text === text; })) return;
-        daily.push({ text: text, time: time, added: G.dayKey(Date.now() - 6 * 3600e3) });
-        save('daily_tasks_v1', daily);
-        addGoal(todayKey, text);
-        lines.push(text + ' is now an everyday task' + (time ? ' at ' + time : '') + '.');
-      } else if (a.type === 'log_water') {
-        var water = read('po_water_v1', { unit: 'bottle', bottleMl: 500, glassMl: 250, weightUnit: 'kg',
-          profile: { weightKg: 75, age: 25, sex: 'm', activityHrsPerWeek: 5 }, caffeineMgPerDay: 200, substances: [], logs: {} });
-        var n = Math.min(10, Math.max(1, Math.round(a.count) || 1));
-        water.logs = water.logs || {};
-        water.logs[calendar] = (water.logs[calendar] || 0) + n;
-        save('po_water_v1', water);
-        lines.push('I have logged ' + count(n, 'drink') + ' of water.');
-      } else if (a.type === 'log_weight' && a.value >= 20 && a.value <= 500) {
-        var weights = read('po_coach_weights', []).filter(function (w) { return w.dateKey !== calendar; });
-        weights.push({ dateKey: calendar, weight: Number(a.value) });
-        weights.sort(function (x, y) { return x.dateKey.localeCompare(y.dateKey); });
-        save('po_coach_weights', weights);
-        lines.push('I have recorded your weight as ' + Number(a.value) + '.');
-      }
-    });
-    return { lines: lines, undo: function () {
-      Object.keys(before).forEach(function (k) {
-        if (before[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, before[k]);
-      });
-    } };
-  }
-
   // ---------- screen ----------
   var CSS = '#ed{position:fixed;inset:0;z-index:100001;background:radial-gradient(circle at 50% 35%,#0e1a2b,#050608 70%);color:#eee;' +
     'display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;font:16px system-ui,sans-serif;' +
@@ -367,6 +312,18 @@
     '#ed .ed-buttons{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}' +
     '#ed .ed-buttons button,#ed select{padding:10px 18px;border-radius:10px;border:1px solid #2a3442;background:#10141b;color:#eee;font:inherit}' +
     '#ed select{max-width:80vw;font-size:13px;color:#9aa}' +
+    '#ed .ed-status{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:.3em;color:#3dff9a;border:1px solid currentColor;border-radius:99px;padding:3px 12px}' +
+    '#ed[data-state=LISTENING] .ed-status{color:#ffd166}#ed[data-state=THINKING] .ed-status{color:#c58bff}#ed[data-state=SPEAKING] .ed-status{color:#2fb4ff}' +
+    '#ed[data-state=THINKING] .ed-ring::before{border-style:dashed;animation:ed-spin 2s linear infinite}' +
+    '#ed .ed-log{width:min(520px,100%);flex:none;height:118px;overflow:auto;box-sizing:border-box;padding:8px 10px;text-align:left;color-scheme:dark;scrollbar-width:thin;scrollbar-color:#16364f transparent;' +
+    'font:12px/1.6 ui-monospace,Consolas,monospace;color:#7fd2ff;border:1px solid #16364f;border-radius:10px;' +
+    'background:repeating-linear-gradient(0deg,rgba(47,180,255,.06) 0 1px,transparent 1px 4px),rgba(4,12,22,.75)}' +
+    '#ed .ed-log div{animation:ed-type .35s ease-out;white-space:pre-wrap}#ed .ed-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#ed .ed-chips button{padding:7px 12px;border-radius:99px;border:1px solid #16364f;background:rgba(4,12,22,.75);color:#9fd8ff;font:12px ui-monospace,Consolas,monospace}#ed .ed-ask{display:flex;gap:8px}#ed .ed-ask input,#ed .ed-ask button{padding:10px 12px;border-radius:10px;border:1px solid #16364f;background:#0b121c;color:#eee;font:inherit}#ed .ed-ask input{width:min(320px,64vw)}#ed.brief .ed-ask,#ed.brief .ed-chips{display:none}' +
+    '#ed .ed-log .ok{color:#3dff9a}#ed .ed-log .wait{color:#ffd166}#ed .ed-log .bad{color:#ff7b7b}#ed .ed-log .old{opacity:.55}' +
+    '#ed.brief .ed-status,#ed.brief .ed-log,#ed.brief .ed-confirm{display:none}#ed .ed-confirm[hidden]{display:none}' +
+    '#ed .ed-confirm{display:flex;gap:10px}#ed .ed-confirm button{padding:9px 18px;border-radius:10px;border:1px solid #3dff9a;background:#0b1a12;color:#3dff9a;font:700 13px system-ui}' +
+    '#ed .ed-confirm button+button{border-color:#ff7b7b;background:#1d0f11;color:#ff7b7b}' +
+    '@keyframes ed-spin{to{transform:rotate(360deg)}}@keyframes ed-type{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}' +
     '@keyframes ed-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.14);opacity:0}}' +
     '@media (prefers-reduced-motion:reduce){#ed *,#ed *::before,#ed *::after{animation:none!important}}';
 
@@ -410,7 +367,59 @@
     } catch (e) {}
   }
 
-  var openPanel = null;
+  var openPanel = null, panel = null;   // panel: what the wake word needs from it
+
+  // ---------- calling him by name ----------
+  var WAKE = 'dash_sync_ed_wake';       // per device, so not synced
+  var NAME = /\b(?:hey |ok )?(?:ed|edd|eddie)\b[\s,.!?]*/i;
+  var wakeRec = null, wakeAfter = 0, ready = false;
+  // What was said after his name, or null if he was not called.
+  function called(transcript) {
+    var m = NAME.exec(transcript);
+    return m ? transcript.slice(m.index + m[0].length).trim() : null;
+  }
+  function stopWake() {
+    if (!wakeRec) return;
+    var rec = wakeRec;
+    wakeRec = null;
+    rec.abort();
+    showWake();
+  }
+  // His small face turns green while the microphone is open.
+  function showWake() {
+    var face = document.getElementById('edFace');
+    if (face) face.style.borderColor = wakeRec ? '#3dff9a' : '#2fb4ff';
+  }
+  // Runs every second: listens whenever it should, and only then.
+  function watchForName() {
+    var Recognition = root.SpeechRecognition || root.webkitSpeechRecognition;
+    var wanted = ready && Recognition && localStorage.getItem(WAKE) && !document.hidden && !(panel && panel.busy());
+    if (!wanted) { stopWake(); return; }
+    if (wakeRec || Date.now() < wakeAfter) return;
+    var rec = new Recognition();
+    rec.lang = 'en-GB';
+    rec.continuous = true;
+    rec.onresult = function (e) {
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var rest = e.results[i].isFinal ? called(e.results[i][0].transcript) : null;
+        if (rest === null || wakeRec !== rec) continue;
+        stopWake();
+        wakeAfter = Date.now() + 1500;
+        if (!openPanel) show('wake');
+        if (panel) panel.heard(rest);
+        return;
+      }
+    };
+    rec.onerror = function (e) {
+      wakeAfter = Date.now() + 5000;
+      // Refused for good: switch it off rather than ask again and again.
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') localStorage.removeItem(WAKE);
+    };
+    rec.onend = function () { if (wakeRec === rec) { wakeRec = null; showWake(); } };
+    wakeRec = rec;
+    try { rec.start(); } catch (err) { wakeRec = null; wakeAfter = Date.now() + 5000; }
+    showWake();
+  }
 
   // mode 'brief': after signing in, he starts by himself.
   // mode 'goals': his small face was tapped.
@@ -434,13 +443,61 @@
       el('span', { className: 'ed-face' }, [el('img', { src: 'ed.webp', alt: '' }), canvas])
     ]);
 
-    var history = [], asked = 0;
+    var history = [], asked = 0, thinking = false, waiting = [], followUp = false;
+    var acts = root.EdActions && root.EdActions.create(localStorage);
+    var status = el('div', { className: 'ed-status', textContent: 'STANDBY' });
+    var screen = el('div', { className: 'ed-log' });
+    screen.setAttribute('aria-label', 'What Ed is doing');
+    function log(line, kind) {
+      screen.append(el('div', { className: kind || '', textContent: '> ' + line }));
+      screen.scrollTop = screen.scrollHeight;
+    }
+    // A lasting record of what he changed.
+    function record(verb, label) {
+      var entries = read('ed_log_v1', []).concat({ at: Date.now(), verb: verb, label: label });
+      localStorage.setItem('ed_log_v1', JSON.stringify(entries.slice(-40)));
+    }
+    function commit(steps) {
+      var made = acts.commit(steps);
+      made.done.forEach(function (s) { log('[' + s.verb + '] ' + s.label, 'ok'); record(s.verb, s.label); });
+      if (made.done.length) {
+        log('committed ' + made.done.length + ' change(s)', 'ok');
+        changedSomething = true;
+        undo.hidden = false;
+        undo.onclick = function () {
+          made.undo();
+          undo.hidden = true;
+          log('rolled back', 'wait');
+          record('UNDO', made.done.length + ' change(s)');
+          speak(['Very good. I have put that back as it was.']);
+        };
+      }
+      return made.done.map(function (s) { return s.say; });
+    }
+    // Edits and removals wait here until you say so.
+    function settle(yes) {
+      var steps = waiting;
+      waiting = [];
+      confirmBar.hidden = true;
+      if (!steps.length) return;
+      if (!yes) { log('cancelled, nothing changed', 'wait'); speak(['Of course. I have left everything as it was.']); return; }
+      var lines = commit(steps);
+      speak(lines.length ? lines : ['I am afraid there was nothing left to change.']);
+    }
+    var confirmBar = el('div', { className: 'ed-confirm', hidden: true }, [
+      el('button', { type: 'button', textContent: 'Confirm', onclick: function () { settle(true); } }),
+      el('button', { type: 'button', textContent: 'Cancel', onclick: function () { settle(false); } })
+    ]);
     var undo = el('button', { type: 'button', className: 'ed-george', textContent: 'Undo that', hidden: true });
     // Typed and spoken questions go to the AI (see supabase/functions/ed). If it
     // cannot be reached, Ed answers from the figures by keyword as before.
     function ask(question) {
       question = question.trim();
       if (!question) return;
+      log(question);
+      if (waiting.length && /^(confirm|yes|commit|do it|go ahead)\b/i.test(question)) { settle(true); return; }
+      if (waiting.length && /^(cancel|no|stop|do not|don't)\b/i.test(question)) { settle(false); return; }
+      if (waiting.length) { waiting = []; confirmBar.hidden = true; log('earlier changes dropped', 'wait'); }
       var data = stats(), turn = ++asked, sync = root.dashSync;
       if (!sync) { speak(answer(question, data)); return; }
       if (!remaining()) {
@@ -453,12 +510,17 @@
       if (localStorage.getItem(GEORGE) && root.Worker) { stop(); audioContext(); say.textContent = 'One moment, please.'; }
       else speak(['One moment, please.']);
       data.now = new Date().toString().slice(0, 21);
+      thinking = true;
+      var sent = performance.now();
+      log('uplink open, processing...', 'wait');
       var timeout = new Promise(function (resolve) { setTimeout(resolve, 15000, {}); });
       Promise.race([sync.client.functions.invoke('ed', { body: { question: question, data: data, history: history } }), timeout])
         .catch(function () { return {}; })
         .then(function (res) {
           if (turn !== asked || openPanel !== box) return;
+          thinking = false;
           var text = res.data && res.data.answer;
+          log(text ? 'reply in ' + ((performance.now() - sent) / 1000).toFixed(1) + ' s' : 'no reply', text ? 'ok' : 'bad');
           if (!text) {
             explain(res.error).then(function (why) {
               if (turn !== asked || openPanel !== box) return;
@@ -468,16 +530,16 @@
           }
           countOne();
           counter.textContent = leftText();
-          var made = applyActions(res.data.actions);
-          if (made.lines.length) {
-            changedSomething = true;
-            undo.hidden = false;
-            undo.onclick = function () {
-              made.undo();
-              undo.hidden = true;
-              speak(['Very good. I have put that back as it was.']);
-            };
-            text += ' ' + made.lines.join(' ');
+          var found = acts ? acts.prepare(res.data.actions) : { steps: [], missed: [] };
+          var said = commit(found.steps.filter(function (s) { return !s.risky; }));
+          waiting = found.steps.filter(function (s) { return s.risky; });
+          waiting.forEach(function (s) { log('[' + s.verb + '?] ' + s.label, 'wait'); });
+          found.missed.forEach(function (m) { log('no match for ' + m, 'bad'); });
+          if (said.length) text += ' ' + said.join(' ');
+          if (found.missed.length) text += ' I am afraid I could not find ' + found.missed.length + ' of those items.';
+          if (waiting.length) {
+            confirmBar.hidden = false;
+            text += ' Shall I commit ' + (waiting.length === 1 ? 'that change' : 'those ' + waiting.length + ' changes') + '? Say confirm, or cancel.';
           }
           history = history.concat({ role: 'user', content: question }, { role: 'assistant', content: text }).slice(-6);
           // One caption per sentence, without breaking numbers such as 2.5.
@@ -499,6 +561,8 @@
     function listen() {
       if (listening) { listening.stop(); return; }   // second tap: done talking
       stop(); idle();
+      var wasOpen = !!wakeRec;
+      stopWake();
       var rec = new Recognition(), heard = '', sent = false, problem = '', timer = 0;
       // Stops after a silence. Some browsers never report the end, so it is forced.
       function wait(ms) {
@@ -536,8 +600,27 @@
       say.textContent = 'I am listening. Tap the square when you have finished.';
       audioContext();   // the tap lets him answer aloud
       wait(9000);
-      try { rec.start(); } catch (err) { problem = err.name; rec.onend(); }
+      log('microphone open', 'wait');
+      // The other listener needs a moment to let the microphone go.
+      setTimeout(function () {
+        if (listening !== rec) return;
+        try { rec.start(); } catch (err) { problem = err.name; rec.onend(); }
+      }, wasOpen ? 300 : 0);
     }
+    var wakeButton = el('button', { type: 'button', className: 'ed-george' });
+    function labelWake() {
+      wakeButton.textContent = localStorage.getItem(WAKE) ? 'Calling me "Ed": on' : 'Let me answer when you say "Ed"';
+    }
+    wakeButton.onclick = function () {
+      if (localStorage.getItem(WAKE)) { localStorage.removeItem(WAKE); stopWake(); log('wake word off'); }
+      else {
+        localStorage.setItem(WAKE, '1');
+        audioContext();
+        log('wake word on. Your browser speech service hears the microphone while this tab is in view.', 'wait');
+      }
+      labelWake();
+    };
+    labelWake();
     var chips = el('div', { className: 'ed-chips' }, ['My goals', 'My strength', 'Workouts', 'Body weight', 'Streak'].map(function (label) {
       // Shortcuts read the figures directly, without using the AI allowance.
       return el('button', { type: 'button', textContent: label, onclick: function () { asked++; speak(answer(label, stats())); } });
@@ -581,9 +664,9 @@
       }).then(function () { onProgress = null; useGeorge.disabled = false; labelGeorge(); });
     };
     labelGeorge();
-    var box = el('div', { id: 'ed' }, [ring, el('div', { className: 'ed-name', textContent: 'ED' }), say,
-      undo, counter, chips, el('div', { className: 'ed-ask' }, [field, mic]),
-      el('div', { className: 'ed-buttons' }, [skip]), useGeorge, voiceSelect]);
+    var box = el('div', { id: 'ed' }, [ring, el('div', { className: 'ed-name', textContent: 'ED' }), status, say,
+      confirmBar, undo, screen, counter, chips, el('div', { className: 'ed-ask' }, [field, mic]),
+      el('div', { className: 'ed-buttons' }, [skip]), Recognition && wakeButton, useGeorge, voiceSelect]);
     if (brief) {
       box.className = 'brief';
       // Skip: tap anywhere around him.
@@ -604,6 +687,8 @@
         for (var i = 0; i < wave.length; i++) sum += Math.pow((wave[i] - 128) / 128, 2);
         target = Math.min(1, Math.sqrt(sum / wave.length) * 6);
       }
+      var state = listening ? 'LISTENING' : thinking ? 'THINKING' : box.classList.contains('talking') ? 'SPEAKING' : 'STANDBY';
+      if (box.dataset.state !== state) { box.dataset.state = state; status.textContent = state; }
       open += (target - open) * 0.4;
       talking += ((box.classList.contains('talking') ? 1 : 0) - talking) * 0.06;
       var now = performance.now(), since = (now - blinkAt) / 170, shut = 0;
@@ -618,6 +703,7 @@
       frame = requestAnimationFrame(animate);
     }
 
+    // After being called by name he listens for what you say next.
     function idle() { skip.textContent = 'Close'; say.textContent = 'Tap me to hear it again, or ask me anything.'; }
     function stop() {
       run++;
@@ -631,6 +717,7 @@
     function finished() {
       box.classList.remove('talking');
       chirp(false);
+      if (followUp && mic) { followUp = false; listen(); return; }
       if (brief) leaving = setTimeout(close, 1500); else idle();
     }
     function blocked() {
@@ -707,6 +794,7 @@
       if (synth) synth.removeEventListener('voiceschanged', fillVoices);
       box.remove();
       openPanel = null;
+      panel = null;
     }
     function onKey(e) { if (e.key === 'Escape') close(); }
 
@@ -769,6 +857,21 @@
     document.body.append(box);
     animate();
 
+    // While he is busy the name is not listened for, so he cannot call himself.
+    panel = {
+      busy: function () { return brief || !!listening || thinking || box.classList.contains('talking'); },
+      heard: function (words) {
+        log('wake word detected', 'ok');
+        if (words) { ask(words); return; }
+        followUp = true;
+        speak([SERVICE]);
+      }
+    };
+    if (!brief) {
+      read('ed_log_v1', []).slice(-3).forEach(function (l) { log('earlier [' + l.verb + '] ' + l.label, 'old'); });
+      log('systems online. ' + stats().open.length + ' task(s) open today.', 'ok');
+    }
+
     if (mode === 'brief') {
       lines = script(today());
       skip.textContent = 'Skip';
@@ -776,7 +879,7 @@
       // Voices can arrive a moment after the page does.
       var mine = run;
       setTimeout(function () { if (mine === run && openPanel === box) speak(lines, true); }, localStorage.getItem(GEORGE) ? 0 : 600);
-    } else {
+    } else if (mode !== 'wake') {
       speak(answer('my goals', stats()).concat('You may ask me ' + LIMIT + ' questions a day, and ' + remaining() + ' remain today.'));
     }
   }
@@ -799,7 +902,7 @@
 
   // Timeline's progress rules, so his figures match that page.
   function loadRules() {
-    ['planner.js', 'timeline-core.js', 'ed-face.js'].forEach(function (src) {
+    ['planner.js', 'timeline-core.js', 'ed-face.js', 'ed-actions.js'].forEach(function (src) {
       if (document.querySelector('script[src="' + src + '"]')) return;
       var tag = el('script', { src: src });
       tag.async = false;
@@ -807,14 +910,18 @@
     });
   }
 
-  root.Ed = { show: show, script: script, answer: answer, apply: applyActions };
+  root.Ed = { show: show, script: script, answer: answer };
+  setInterval(watchForName, 1000);
+  // A first tap anywhere lets him speak when he is later called by name.
+  document.addEventListener('pointerdown', function () { if (localStorage.getItem(WAKE)) audioContext(); }, { once: true });
   window.addEventListener('dash-ready', function () {
+    ready = true;
     addFace();
     if (sessionStorage.getItem(PENDING)) show('brief');
     // Warm George up early. After sign-in this waits until his welcome is over.
     else if (window.self === window.top) prepare();
   });
-  window.addEventListener('pagehide', function () { if (synth) synth.cancel(); });
+  window.addEventListener('pagehide', function () { stopWake(); if (synth) synth.cancel(); });
 
   document.addEventListener('DOMContentLoaded', function () {
     if (window.self !== window.top) return;
