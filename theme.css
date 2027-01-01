@@ -1,0 +1,139 @@
+/* The dashboard in Ed's style: brass and typewriter for the old school, cyan
+   holograms for the new. Colours, type, borders and backgrounds only, so each
+   page keeps its layout. Linked after a page's own styles; delete the link to
+   get the previous look back. */
+
+:root:root {
+  --cy: #52e0ff; --br: #d2a95a; --line: #1c3b55;
+  --bg: #04080f; --bg-deep: #020305;
+  --bg-card: rgba(12, 30, 47, 0.72); --bg-secondary: rgba(12, 30, 47, 0.55);
+  --bg-input: #06111d; --bg-input-focus: #081829; --bg-dropdown: rgba(6, 17, 29, 0.98);
+  --glass-bg: rgba(12, 30, 47, 0.72);
+  --border: #1c3b55; --border-soft: #14293d; --border-strong: #2a5273;
+  --glass-border: #1c3b55; --glass-border-strong: #2a5273;
+  --text-primary: #e6f3fb; --text-secondary: #a9c4d6; --text-tertiary: #7291a6; --text-quaternary: #48637a;
+  --text-1: #e6f3fb; --text-2: #a9c4d6; --text-3: #7291a6; --text-4: #48637a;
+  --success: #5dffb0; --good: #5dffb0; --warning: #ffd166; --warn: #ffd166; --danger: #ff7b72; --bad: #ff7b72;
+  --radius-sm: 2px; --radius-md: 3px; --radius-lg: 3px;
+  --font: Bahnschrift, "DIN Alternate", "Roboto Condensed", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Courier Prime", "Courier New", Courier, monospace;
+  color-scheme: dark;
+}
+
+/* ---------- backdrop ---------- */
+html { background: radial-gradient(ellipse at 50% 0, #0d2236 0, #060b13 48%, #020305 100%) fixed; }
+html body {
+  background-color: transparent;
+  background-image:
+    linear-gradient(rgba(82, 224, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(82, 224, 255, 0.04) 1px, transparent 1px);
+  background-size: 44px 44px;
+  font-family: var(--font);
+}
+/* Faint CRT lines and one slow sweep, never in the way of a tap. */
+html::before, html::after { content: ""; position: fixed; left: 0; right: 0; pointer-events: none; z-index: 2147483000; }
+html::before { top: 0; bottom: 0; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px); }
+html::after { top: -20vh; height: 18vh; background: linear-gradient(transparent, rgba(82, 224, 255, 0.05), transparent); animation: theme-sweep 9s linear infinite; }
+@keyframes theme-sweep { to { transform: translateY(140vh); } }
+/* A page shown inside another already has these. */
+html.framed, html.framed body { background: transparent; }
+html.framed::before, html.framed::after { display: none; }
+
+html body button, html body input, html body select, html body textarea { font-family: var(--font); }
+
+/* ---------- panels, with brass corner brackets ---------- */
+html body :is(.card, .gm-card, .stack-card, .day-ring-wrap, .nw-subcard, .nw-chart-wrap, .nw-activity, .nw-donut-wrap, .ord-card, .ord-add-card, .ord-empty-card,
+  .wish-hero, .wish-add-card, .wish-empty-card, .wt-card, .modal, .po-modal, dialog) {
+  background-color: rgba(8, 21, 34, 0.86);
+  background-image:
+    linear-gradient(var(--br), var(--br)), linear-gradient(var(--br), var(--br)),
+    linear-gradient(var(--br), var(--br)), linear-gradient(var(--br), var(--br)),
+    linear-gradient(160deg, rgba(20, 52, 78, 0.35), transparent 60%);
+  background-repeat: no-repeat;
+  background-size: 22px 2px, 2px 22px, 22px 2px, 2px 22px, 100% 100%;
+  background-position: right top, right top, left bottom, left bottom, 0 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), inset 0 0 40px rgba(82, 224, 255, 0.035);
+}
+
+/* ---------- headings ---------- */
+html body :is(.section-title, .gm-eyebrow, .po-sub-title, .sf-eyebrow, .po-tw-eyebrow, .ord-section-label, .wish-section-label,
+  .ord-add-eyebrow, .wish-add-eyebrow, .wish-hero-eyebrow, .po-seg-label, .nw-stat-label, .set-section h4, .po-set-section h4) {
+  color: var(--br);
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+}
+html body .dash-title {
+  color: var(--br);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 0 18px rgba(210, 169, 90, 0.4);
+}
+html body .section-title::before, html body .section-title::after { background: linear-gradient(90deg, var(--br), transparent); }
+
+/* ---------- rows, fields, buttons ---------- */
+html body :is(.gm-row, .stack-item, .sub-row, .nw-activity-row, .po-set-row, .custom-item, .wish-row, .po-rx-card, .po-stat-box, .po-tw, .wt-photo-card) {
+  border-radius: 3px;
+}
+html body .gm-row { background-color: rgba(6, 17, 29, 0.85); border: 1px solid var(--line); }
+html body .gm-row:hover { border-color: var(--cy); }
+html body .gm-check { border-color: var(--cy); border-radius: 2px; }
+html body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) {
+  background-color: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--text-1);
+}
+html body :is(input, select, textarea):focus-visible { outline: 1px solid var(--cy); }
+html body :is(.gm-polish, .gm-push-btn, .po-btn-secondary, .btn-secondary, .po-icon-btn, .icon-btn, .po-btn-icon, .po-add-row-btn, .fin-back-btn,
+  .po-w-btn, .water-minus-btn, .stack-low-btn, .wt-edit-btn, .gm-streak) {
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+}
+/* The main action and whatever is selected: lit brass. */
+html body :is(.gm-add, .po-btn-primary, .btn-primary, .stack-add-btn, .quick-add-btn, .ord-add-btn, .wish-add-btn, .po-tw-done-btn, .wt-save-btn,
+  .water-plus-btn, .po-seg-btn.active, .po-modal-seg button.active, .seg button.active, .po-day-pill.active, .po-reps-pill.active, .tab[aria-current="page"]) {
+  background: linear-gradient(180deg, #2b2310, #171207);
+  border: 1px solid var(--br);
+  border-radius: 2px;
+  color: #ffe3a6;
+  box-shadow: 0 0 14px rgba(210, 169, 90, 0.28), inset 0 0 12px rgba(210, 169, 90, 0.14);
+  letter-spacing: 0.06em;
+}
+html body :is(.po-seg-control, .po-modal-seg, .seg) { background: rgba(4, 12, 22, 0.85); border: 1px solid var(--line); border-radius: 3px; }
+
+/* ---------- top bar, bottom tabs, tickers ---------- */
+html body .topbar { background: rgba(3, 8, 14, 0.94); border-bottom: 3px double var(--br); }
+html body .topbar-water-pill, html body .topbar-water-add, html body .topbar-finance-btn { border-radius: 2px; border-color: var(--border-strong); }
+html body .bottombar { background: rgba(3, 8, 14, 0.96); border-top: 3px double var(--br); }
+html body .bottombar-tab { text-transform: uppercase; letter-spacing: 0.14em; }
+html body .bottombar-tab.active, html body .bottombar-tab[aria-current="page"] { color: var(--cy); text-shadow: 0 0 10px rgba(82, 224, 255, 0.7); box-shadow: inset 0 2px 0 var(--cy); }
+html body .bot-tab { border-radius: 2px; }
+html body .bot-tab.active { border: 1px solid var(--br); color: #ffe3a6; }
+html body :is(.goal-ticker, .stack-ticker, .finance-ticker) {
+  background-color: rgba(4, 12, 22, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+/* ---------- progress ---------- */
+html body :is(.gm-bar-seg-done, .stack-progress-fill, .wish-hero-bar-fill, .water-bar-fill:not(.over), .tl-bar span) {
+  background: linear-gradient(90deg, var(--br), var(--cy));
+  box-shadow: 0 0 8px rgba(82, 224, 255, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) { html::after { display: none; } }
+
+/* The finance account cards set their own background more firmly. */
+html body .card.nw-subcard {
+  background-color: rgba(8, 21, 34, 0.86) !important;
+  background-image:
+    linear-gradient(var(--br), var(--br)), linear-gradient(var(--br), var(--br)),
+    linear-gradient(var(--br), var(--br)), linear-gradient(var(--br), var(--br)) !important;
+  background-repeat: no-repeat !important;
+  background-size: 22px 2px, 2px 22px, 22px 2px, 2px 22px !important;
+  background-position: right top, right top, left bottom, left bottom !important;
+  border: 1px solid var(--line) !important;
+}
+@media (max-width: 600px) { html body .dash-title { letter-spacing: 0.04em; font-size: 22px; } }
